@@ -16,10 +16,10 @@
 //   send_*  duration of the WinDivertSend call          (driver: re-injection)
 //   lat_*   sender stamp -> sink received               (everything; compare with the same run without `hold`)
 // reordered counts packets of a stream that arrive after a later one: swapped or late weapon packets show up there.
+#include <mmsystem.h>
+#include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <windows.h>
-#include <mmsystem.h>
 
 #include <windivert.h>
 
@@ -89,14 +89,17 @@ uint64_t now_ns()
 	}();
 	LARGE_INTEGER t;
 	QueryPerformanceCounter(&t);
-	return static_cast<uint64_t>(t.QuadPart / freq) * 1000000000ull + static_cast<uint64_t>(t.QuadPart % freq) * 1000000000ull / static_cast<uint64_t>(freq);
+	return static_cast<uint64_t>(t.QuadPart / freq) * 1000000000ull +
+		   static_cast<uint64_t>(t.QuadPart % freq) * 1000000000ull / static_cast<uint64_t>(freq);
 }
 
 double cpu_ms_self()
 {
 	FILETIME creation, exit_time, kernel, user;
 	GetProcessTimes(GetCurrentProcess(), &creation, &exit_time, &kernel, &user);
-	auto to_ms = [](FILETIME f) { return static_cast<double>((static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000.0; };
+	auto to_ms = [](FILETIME f) {
+		return static_cast<double>((static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000.0;
+	};
 	return to_ms(kernel) + to_ms(user);
 }
 
@@ -110,7 +113,7 @@ void announce_ready()
 struct Samples
 {
 	std::vector<uint32_t> us;
-	void add(uint64_t from_ns, uint64_t to_ns)
+	void				  add(uint64_t from_ns, uint64_t to_ns)
 	{
 		us.push_back(static_cast<uint32_t>(std::min<uint64_t>(to_ns > from_ns ? (to_ns - from_ns) / 1000 : 0, 0xFFFFFFFFull)));
 	}
@@ -118,7 +121,15 @@ struct Samples
 	{
 		std::sort(us.begin(), us.end());
 		auto pct = [&](double p) { return us.empty() ? 0u : us[static_cast<size_t>(p * static_cast<double>(us.size() - 1))]; };
-		std::printf(" %s_p50_us=%u %s_p99_us=%u %s_p999_us=%u %s_max_us=%u", prefix, pct(0.50), prefix, pct(0.99), prefix, pct(0.999), prefix, us.empty() ? 0u : us.back());
+		std::printf(" %s_p50_us=%u %s_p99_us=%u %s_p999_us=%u %s_max_us=%u",
+					prefix,
+					pct(0.50),
+					prefix,
+					pct(0.99),
+					prefix,
+					pct(0.999),
+					prefix,
+					us.empty() ? 0u : us.back());
 	}
 };
 
@@ -201,7 +212,10 @@ int run_flood(const Args& args)
 		}
 	}
 	timeEndPeriod(1);
-	std::printf("sent=%llu failed=%llu cpu_ms=%.1f\n", static_cast<unsigned long long>(sent), static_cast<unsigned long long>(failed), cpu_ms_self());
+	std::printf("sent=%llu failed=%llu cpu_ms=%.1f\n",
+				static_cast<unsigned long long>(sent),
+				static_cast<unsigned long long>(failed),
+				cpu_ms_self());
 	return 0;
 }
 
@@ -306,7 +320,19 @@ bool stamp_of(uint8_t* packet, UINT length, uint64_t& stamp)
 {
 	void* payload		 = nullptr;
 	UINT  payload_length = 0;
-	if (!WinDivertHelperParsePacket(packet, length, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &payload, &payload_length, nullptr, nullptr) ||
+	if (!WinDivertHelperParsePacket(packet,
+									length,
+									nullptr,
+									nullptr,
+									nullptr,
+									nullptr,
+									nullptr,
+									nullptr,
+									nullptr,
+									&payload,
+									&payload_length,
+									nullptr,
+									nullptr) ||
 		payload_length < 16)
 		return false;
 	std::memcpy(&stamp, payload, sizeof(stamp));
@@ -315,27 +341,35 @@ bool stamp_of(uint8_t* packet, UINT length, uint64_t& stamp)
 
 int run_hold(const Args& args)
 {
-	const long		  port		 = args.num("--port", "0");
-	const bool		  forward	 = args.get("--layer", "network") == "forward";
-	const long		  delay_ms	 = args.num("--delay-ms", "0");
-	const long		  drop_every = args.num("--drop-every", "0");
-	const long		  batch		 = std::max(1L, std::min(args.num("--batch", "1"), static_cast<long>(WINDIVERT_BATCH_MAX)));
-	const bool		  sniff		 = args.get("--sniff", "no") != "no";
+	const long port		  = args.num("--port", "0");
+	const bool forward	  = args.get("--layer", "network") == "forward";
+	const long delay_ms	  = args.num("--delay-ms", "0");
+	const long drop_every = args.num("--drop-every", "0");
+	const long batch	  = std::max(1L, std::min(args.num("--batch", "1"), static_cast<long>(WINDIVERT_BATCH_MAX)));
+	const bool sniff	  = args.get("--sniff", "no") != "no";
 	// Locally generated packets, loopback included, are only seen once, as outbound
 	std::string filter = args.get("--filter", "");
 	if (filter.empty())
 		filter = "udp.DstPort == " + std::to_string(port) + (forward ? "" : " and outbound");
 
-	HANDLE handle = WinDivertOpen(filter.c_str(), forward ? WINDIVERT_LAYER_NETWORK_FORWARD : WINDIVERT_LAYER_NETWORK, static_cast<INT16>(args.num("--priority", "0")),
+	HANDLE handle = WinDivertOpen(filter.c_str(),
+								  forward ? WINDIVERT_LAYER_NETWORK_FORWARD : WINDIVERT_LAYER_NETWORK,
+								  static_cast<INT16>(args.num("--priority", "0")),
 								  sniff ? (WINDIVERT_FLAG_SNIFF | WINDIVERT_FLAG_RECV_ONLY) : 0);
 	if (handle == INVALID_HANDLE_VALUE)
 	{
 		const DWORD code = GetLastError();
-		std::fprintf(stderr, "wdbench: WinDivertOpen failed (error %lu): filter \"%s\", layer %s\n", static_cast<unsigned long>(code), filter.c_str(), forward ? "forward" : "network");
+		std::fprintf(stderr,
+					 "wdbench: WinDivertOpen failed (error %lu): filter \"%s\", layer %s\n",
+					 static_cast<unsigned long>(code),
+					 filter.c_str(),
+					 forward ? "forward" : "network");
 		switch (code)
 		{
 			case ERROR_ACCESS_DENIED:
-				std::fprintf(stderr, "  not elevated, or the WinDivert driver service is stale: from an admin shell try `sc stop WinDivert` and `sc delete WinDivert` (stop lagsw first), then run again\n");
+				std::fprintf(stderr,
+							 "  not elevated, or the WinDivert driver service is stale: from an admin shell try `sc stop WinDivert` and "
+							 "`sc delete WinDivert` (stop lagsw first), then run again\n");
 				break;
 			case ERROR_FILE_NOT_FOUND:
 				std::fprintf(stderr, "  WinDivert64.sys was not found next to wdbench.exe\n");
@@ -401,7 +435,14 @@ int run_hold(const Args& args)
 	while (!g_stop)
 	{
 		UINT length = 0, address_bytes = static_cast<UINT>(addresses.size() * sizeof(WINDIVERT_ADDRESS));
-		if (!WinDivertRecvEx(handle, buffer.data(), static_cast<UINT>(buffer.size()), &length, 0, addresses.data(), &address_bytes, nullptr))
+		if (!WinDivertRecvEx(handle,
+							 buffer.data(),
+							 static_cast<UINT>(buffer.size()),
+							 &length,
+							 0,
+							 addresses.data(),
+							 &address_bytes,
+							 nullptr))
 		{
 			const DWORD code = GetLastError();
 			if (code == ERROR_NO_DATA || code == ERROR_INVALID_HANDLE || code == ERROR_OPERATION_ABORTED)
@@ -410,15 +451,27 @@ int run_hold(const Args& args)
 		}
 		const uint64_t recv_ns = now_ns();
 
-		const size_t	  count	 = address_bytes / sizeof(WINDIVERT_ADDRESS);
-		uint8_t*		  packet = buffer.data();
+		const size_t	  count		= address_bytes / sizeof(WINDIVERT_ADDRESS);
+		uint8_t*		  packet	= buffer.data();
 		UINT			  remaining = length;
 		std::vector<Held> immediate;
 		for (size_t i = 0; i < count && remaining > 0; ++i)
 		{
 			void* next		= nullptr;
 			UINT  next_size = 0;
-			if (!WinDivertHelperParsePacket(packet, remaining, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &next, &next_size))
+			if (!WinDivertHelperParsePacket(packet,
+											remaining,
+											nullptr,
+											nullptr,
+											nullptr,
+											nullptr,
+											nullptr,
+											nullptr,
+											nullptr,
+											nullptr,
+											nullptr,
+											&next,
+											&next_size))
 				break;
 			const UINT packet_size = remaining - next_size;
 			++stats.captured;
@@ -469,8 +522,15 @@ int run_hold(const Args& args)
 			}
 			UINT		   written = 0;
 			const uint64_t before  = now_ns();
-			const bool	   ok = WinDivertSendEx(handle, joined.data(), static_cast<UINT>(joined.size()), &written, 0, joined_addresses.data(), static_cast<UINT>(joined_addresses.size() * sizeof(WINDIVERT_ADDRESS)), nullptr) != FALSE;
-			const uint64_t after = now_ns();
+			const bool	   ok	   = WinDivertSendEx(handle,
+													 joined.data(),
+													 static_cast<UINT>(joined.size()),
+													 &written,
+													 0,
+													 joined_addresses.data(),
+													 static_cast<UINT>(joined_addresses.size() * sizeof(WINDIVERT_ADDRESS)),
+													 nullptr) != FALSE;
+			const uint64_t after   = now_ns();
 			if (ok)
 			{
 				stats.sent += immediate.size();

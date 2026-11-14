@@ -9,18 +9,18 @@
 #include "internal.h"
 
 namespace logging_detail {
-logging::level minimum_level = logging::level::info;
-std::mutex log_mutex;
-std::atomic<bool> show_groups{false};
-bool capturing = false;
+logging::level			 minimum_level = logging::level::info;
+std::mutex				 log_mutex;
+std::atomic<bool>		 show_groups{false};
+bool					 capturing = false;
 std::vector<std::string> captured;
-}
+}  // namespace logging_detail
 
 using namespace logging_detail;
 
 namespace {
 constexpr size_t max_log_message = 1024;
-const char* level_name(logging::level message_level)
+const char*		 level_name(logging::level message_level)
 {
 	switch (message_level)
 	{
@@ -71,7 +71,7 @@ const char* style_color(logging::style message_style)
 	}
 	return "\033[32m";
 }
-}
+}  // namespace
 
 namespace logging {
 
@@ -110,7 +110,7 @@ static void write_impl(const char* group_name, level message_level, const char* 
 	std::fflush(stdout);
 }
 
-}
+}  // namespace logging
 
 namespace logging {
 std::string format_duration(uint64_t duration_ms)

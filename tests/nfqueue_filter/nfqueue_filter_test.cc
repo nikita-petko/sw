@@ -21,7 +21,7 @@ struct Compiled
 /// Rules are rendered as "<hook>: <match>" so expectations read like the nft output.
 Compiled compile(const std::string& filter, bool forward = false, bool include_forward = false)
 {
-	Compiled					   result;
+	Compiled								result;
 	std::vector<linux_shared::CompiledRule> rules;
 	result.ok = linux_shared::compile_filter(filter, forward, rules, result.error, result.position, include_forward);
 	for (const linux_shared::CompiledRule& rule : rules)
@@ -244,14 +244,15 @@ void test_syntax_errors_report_message_and_position()
 void test_typed_matches_mirror_the_text()
 {
 	std::vector<linux_shared::CompiledRule> rules;
-	std::string					   error;
-	uint32_t					   position = 0;
-	CHECK(linux_shared::compile_filter("(tcp.Syn and not tcp.Ack and tcp.DstPort == 443 or udp.SrcPort != 53) and ip.Addr == 1.1.1.1 and ifIdx != 3",
-							  false,
-							  rules,
-							  error,
-							  position,
-							  true));
+	std::string								error;
+	uint32_t								position = 0;
+	CHECK(linux_shared::compile_filter(
+		"(tcp.Syn and not tcp.Ack and tcp.DstPort == 443 or udp.SrcPort != 53) and ip.Addr == 1.1.1.1 and ifIdx != 3",
+		false,
+		rules,
+		error,
+		position,
+		true));
 	CHECK(!rules.empty());
 	for (const linux_shared::CompiledRule& rule : rules)
 	{
@@ -269,8 +270,8 @@ void test_typed_matches_mirror_the_text()
 void test_failure_discards_previous_rules()
 {
 	std::vector<linux_shared::CompiledRule> rules = {{linux_shared::Hook::input, "stale", {}}};
-	std::string					   error;
-	uint32_t					   position = 0;
+	std::string								error;
+	uint32_t								position = 0;
 	CHECK(!linux_shared::compile_filter("nonsense", false, rules, error, position));
 	CHECK(rules.empty());
 	CHECK(linux_shared::compile_filter("false", false, rules, error, position));
@@ -333,23 +334,23 @@ void test_oversized_expansions_are_rejected()
 void test_tokenizer()
 {
 	using linux_shared::TokenKind;
-	const std::vector<linux_shared::Token> tokens	 = linux_shared::tokenize("a&&b || !c==d!=(e) not and or");
-	const TokenKind				  expected[] = {TokenKind::word,
-												TokenKind::op_and,
-												TokenKind::word,
-												TokenKind::op_or,
-												TokenKind::op_not,
-												TokenKind::word,
-												TokenKind::eq,
-												TokenKind::word,
-												TokenKind::ne,
-												TokenKind::lparen,
-												TokenKind::word,
-												TokenKind::rparen,
-												TokenKind::op_not,
-												TokenKind::op_and,
-												TokenKind::op_or,
-												TokenKind::end};
+	const std::vector<linux_shared::Token> tokens	  = linux_shared::tokenize("a&&b || !c==d!=(e) not and or");
+	const TokenKind						   expected[] = {TokenKind::word,
+														 TokenKind::op_and,
+														 TokenKind::word,
+														 TokenKind::op_or,
+														 TokenKind::op_not,
+														 TokenKind::word,
+														 TokenKind::eq,
+														 TokenKind::word,
+														 TokenKind::ne,
+														 TokenKind::lparen,
+														 TokenKind::word,
+														 TokenKind::rparen,
+														 TokenKind::op_not,
+														 TokenKind::op_and,
+														 TokenKind::op_or,
+														 TokenKind::end};
 	CHECK(tokens.size() == sizeof(expected) / sizeof(expected[0]));
 	for (size_t index = 0; index < tokens.size() && index < sizeof(expected) / sizeof(expected[0]); ++index)
 		CHECK(tokens[index].kind == expected[index]);

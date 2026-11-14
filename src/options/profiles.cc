@@ -691,10 +691,8 @@ namespace {
 			if (key == "enabled")
 				return to_status(assign_bool(context_, value, monitor.enabled));
 			if (key == "interval")
-				return to_status(assign_number<uint64_t>(context_,
-														 parse_ullong(unquote(value), 100),
-														 monitor.interval_ms,
-														 "backend_monitor interval"));
+				return to_status(
+					assign_number<uint64_t>(context_, parse_ullong(unquote(value), 100), monitor.interval_ms, "backend_monitor interval"));
 			if (key == "backlog_threshold")
 				return to_status(assign_number<uint32_t>(context_,
 														 parse_ulong(unquote(value), 1, 1000000),

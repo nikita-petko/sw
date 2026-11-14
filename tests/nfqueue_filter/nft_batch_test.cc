@@ -200,8 +200,8 @@ Lines decode(const std::vector<uint8_t>& bytes)
 std::vector<linux_shared::CompiledRule> compile(const std::string& filter, bool forward = false, bool include_forward = false)
 {
 	std::vector<linux_shared::CompiledRule> rules;
-	std::string					   error;
-	uint32_t					   position = 0;
+	std::string								error;
+	uint32_t								position = 0;
 	CHECK(linux_shared::compile_filter(filter, forward, rules, error, position, include_forward));
 	return rules;
 }
@@ -332,7 +332,7 @@ void test_negated_lists_invert_the_lookup()
 	CHECK(lines[4].find("lookup set=ch0_a0;") != std::string::npos);
 
 	std::vector<linux_shared::CompiledRule> rules = compile("outbound");
-	linux_shared::Match					   match;
+	linux_shared::Match						match;
 	match.kind	  = linux_shared::MatchKind::ip_addr;
 	match.negated = true;
 	match.addrs	  = {0x01010101, 0x02020202};

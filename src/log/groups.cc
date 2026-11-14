@@ -11,11 +11,11 @@
 #include "internal.h"
 
 namespace logging_detail {
-std::mutex group_mutex;
+std::mutex								  group_mutex;
 std::vector<std::pair<std::string, bool>> group_rules;
-std::atomic<bool> groups_configured{false};
-GroupCounters group_counters[max_groups];
-}
+std::atomic<bool>						  groups_configured{false};
+GroupCounters							  group_counters[max_groups];
+}  // namespace logging_detail
 
 namespace {
 using namespace logging_detail;
@@ -29,7 +29,7 @@ size_t group_index(const char* group_name)
 			return index;
 	return max_groups;
 }
-}
+}  // namespace
 
 namespace logging {
 using namespace logging_detail;
@@ -142,7 +142,7 @@ bool set_groups(const std::string& spec, std::string& error)
 
 bool group_enabled(const char* group_name)
 {
-	const std::string name = group_name;
+	const std::string name	  = group_name;
 	bool			  enabled = true;
 	for (const group_info& candidate : groups())
 		if (name == candidate.name)
@@ -150,12 +150,13 @@ bool group_enabled(const char* group_name)
 	if (!groups_configured.load(std::memory_order_acquire))
 		return enabled;
 
-	std::lock_guard	  lock(group_mutex);
-	size_t			  best_length = 0;
-	bool			  matched	  = false;
+	std::lock_guard lock(group_mutex);
+	size_t			best_length = 0;
+	bool			matched		= false;
 	for (const auto& [rule, rule_enabled] : group_rules)
 	{
-		const bool matches = rule.empty() || name == rule || (name.size() > rule.size() && name.compare(0, rule.size(), rule) == 0 && name[rule.size()] == '.');
+		const bool matches = rule.empty() || name == rule ||
+							 (name.size() > rule.size() && name.compare(0, rule.size(), rule) == 0 && name[rule.size()] == '.');
 		if (matches && (!matched || rule.size() >= best_length))
 		{
 			enabled		= rule_enabled;

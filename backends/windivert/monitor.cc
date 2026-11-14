@@ -2,17 +2,17 @@
 
 #ifdef LAGSW_FEATURE_BACKEND_MONITOR
 
-#ifndef WIN32_LEAN_AND_MEAN
-#	define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
+#	ifndef WIN32_LEAN_AND_MEAN
+#		define WIN32_LEAN_AND_MEAN
+#	endif
+#	include <windows.h>
 
-#include <algorithm>
-#include <chrono>
-#include <mutex>
-#include <vector>
+#	include <algorithm>
+#	include <chrono>
+#	include <mutex>
+#	include <vector>
 
-#include "log.h"
+#	include "log.h"
 
 LOG_DEFAULT_GROUP(logging::group::windivert_monitor)
 
@@ -21,7 +21,7 @@ namespace wd {
 struct Totals
 {
 	uint64_t handles = 0, received = 0, sent = 0, recv_errors = 0, send_errors = 0, queued = 0;
-	int64_t	 max_lag_us = 0;
+	int64_t	 max_lag_us		 = 0;
 	bool	 queue_available = false;
 };
 
@@ -141,8 +141,8 @@ namespace {
 		SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
 		if (manager == nullptr)
 			return Driver::unknown;
-		Driver		  state	  = Driver::unknown;
-		SC_HANDLE	  service = OpenServiceW(manager, L"WinDivert", SERVICE_QUERY_STATUS);
+		Driver	  state	  = Driver::unknown;
+		SC_HANDLE service = OpenServiceW(manager, L"WinDivert", SERVICE_QUERY_STATUS);
 		if (service == nullptr)
 			state = GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST ? Driver::missing : Driver::unknown;
 		else
@@ -166,10 +166,10 @@ namespace {
 	Totals								  previous;
 	std::string							  cached;
 	std::chrono::steady_clock::time_point last_sample;
-	bool								  sampled			= false;
-	bool								  previous_backlog	= false;
-	bool								  previous_lagging	= false;
-	Driver								  previous_driver	= Driver::running;
+	bool								  sampled		   = false;
+	bool								  previous_backlog = false;
+	bool								  previous_lagging = false;
+	Driver								  previous_driver  = Driver::running;
 
 	std::string sample(uint32_t backlog_threshold)
 	{
@@ -179,15 +179,18 @@ namespace {
 
 		const bool receive_errors = totals.recv_errors > previous.recv_errors;
 		const bool send_errors	  = totals.send_errors > previous.send_errors;
-		const bool	 backlog		  = totals.queue_available && totals.queued >= backlog_threshold;
+		const bool backlog		  = totals.queue_available && totals.queued >= backlog_threshold;
 		const bool lagging		  = totals.max_lag_us / 1000 >= kLagWarnMs;
 		if (receive_errors)
-			LOG_WARN("WinDivert failed to receive %llu time(s)", static_cast<unsigned long long>(totals.recv_errors - previous.recv_errors));
+			LOG_WARN("WinDivert failed to receive %llu time(s)",
+					 static_cast<unsigned long long>(totals.recv_errors - previous.recv_errors));
 		if (send_errors)
 			LOG_WARN("WinDivert failed to send %llu time(s)", static_cast<unsigned long long>(totals.send_errors - previous.send_errors));
 		// Backlog and lag are reported when they start and when they clear, not on every sample
 		if (backlog && !previous_backlog)
-			LOG_WARN("%llu packets are waiting for the engine (threshold %u)", static_cast<unsigned long long>(totals.queued), backlog_threshold);
+			LOG_WARN("%llu packets are waiting for the engine (threshold %u)",
+					 static_cast<unsigned long long>(totals.queued),
+					 backlog_threshold);
 		else if (!backlog && previous_backlog)
 			LOG_INFO("the receive backlog cleared (%llu waiting)", static_cast<unsigned long long>(totals.queued));
 		if (lagging && !previous_lagging)
@@ -210,8 +213,8 @@ namespace {
 		previous_lagging = lagging;
 		previous		 = totals;
 
-		std::string line = "windivert: " + std::to_string(totals.handles) + " handle(s) recv " + std::to_string(totals.received) + " sent " +
-						   std::to_string(totals.sent) + " errors " + std::to_string(totals.recv_errors) + "/" +
+		std::string line = "windivert: " + std::to_string(totals.handles) + " handle(s) recv " + std::to_string(totals.received) +
+						   " sent " + std::to_string(totals.sent) + " errors " + std::to_string(totals.recv_errors) + "/" +
 						   std::to_string(totals.send_errors) + " waiting " +
 						   (totals.queue_available ? std::to_string(totals.queued) : "n/a") + " lag " + format_lag(totals.max_lag_us);
 		switch (driver)

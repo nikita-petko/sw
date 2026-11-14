@@ -39,12 +39,12 @@ public:
 	/// With a non-zero `release_bit`, every chain starts with `meta mark & <bit> != 0 return`: the channel sets that bit on
 	/// the packets it releases, so a released packet is not queued a second time by another chain of the same channel
 	/// (for example on loopback, which crosses both the output and the input hook). Other channels ignore the bit.
-	void add_channel(uint32_t						  channel_id,
-					 uint16_t						  queue_number,
-					 int							  priority,
+	void add_channel(uint32_t										channel_id,
+					 uint16_t										queue_number,
+					 int											priority,
 					 const std::vector<linux_shared::CompiledRule>& rules,
-					 ChannelChains&					  chains,
-					 uint32_t						  release_bit = 0);
+					 ChannelChains&									chains,
+					 uint32_t										release_bit = 0);
 
 	/// Deletes the rules, chains and sets of a channel.
 	void delete_channel(const ChannelChains& chains);
@@ -77,7 +77,7 @@ private:
 	void	  add_set(const std::string& name, uint32_t id, const std::vector<uint32_t>& addrs);
 	void	  add_chain(const std::string& name, linux_shared::Hook hook, int priority);
 	void	  add_release_guard(const std::string& chain, uint32_t release_bit);
-	void	  add_queue_rule(const std::string& chain, const linux_shared::CompiledRule& rule, uint16_t queue_number, const AddressSets& sets);
+	void add_queue_rule(const std::string& chain, const linux_shared::CompiledRule& rule, uint16_t queue_number, const AddressSets& sets);
 
 	std::vector<uint8_t> bytes_;
 	std::vector<char>	 scratch_;

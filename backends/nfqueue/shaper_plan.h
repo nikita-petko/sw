@@ -32,12 +32,12 @@ enum class Model
 struct StageSpec
 {
 	std::vector<linux_shared::CompiledRule> rules;
-	Behaviour				  behaviour		 = Behaviour::fixed_delay;
-	Model					  model			 = Model::fixed;
-	uint32_t				  delay_ms		 = 0;
-	uint32_t				  jitter_ms		 = 0;
-	uint32_t				  max_delay_ms	 = 0;
-	bool					  preserve_order = true;
+	Behaviour								behaviour	   = Behaviour::fixed_delay;
+	Model									model		   = Model::fixed;
+	uint32_t								delay_ms	   = 0;
+	uint32_t								jitter_ms	   = 0;
+	uint32_t								max_delay_ms   = 0;
+	bool									preserve_order = true;
 	/// Inbound packets are not shaped by this stage (their delay is zero), so input-hook rules can be ignored.
 	bool ignore_inbound = false;
 };

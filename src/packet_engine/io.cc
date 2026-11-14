@@ -114,13 +114,13 @@ void PacketEngine::read_packets(const std::shared_ptr<Session>& session)
 }
 
 bool PacketEngine::record_profile_packet(const std::shared_ptr<Session>& session,
-										 const uint8_t* packet_data,
-										 uint32_t received_length,
-										 const backend::PacketMeta& address)
+										 const uint8_t*					 packet_data,
+										 uint32_t						 received_length,
+										 const backend::PacketMeta&		 address)
 {
-	const int profile = session->profile;
-	const ProfileOptions& profile_options = options_.profiles[profile - 1];
-	const std::string profile_label = "profile #" + std::to_string(profile) + " - " + profile_options.name;
+	const int					profile			= session->profile;
+	const ProfileOptions&		profile_options = options_.profiles[profile - 1];
+	const std::string			profile_label	= "profile #" + std::to_string(profile) + " - " + profile_options.name;
 	std::lock_guard<std::mutex> lock(session->packet_mutex);
 	if (session->stopping)
 		return false;

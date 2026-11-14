@@ -69,11 +69,11 @@ void NetMonitor::record(const uint8_t* packet, uint32_t length)
 		++other_packets_;
 		return;
 	}
-	ServerStats& stats	   = found->second;
-	const uint16_t server_port = parsed.tcp ? swap_u16(outbound ? parsed.tcp->DstPort : parsed.tcp->SrcPort)
+	ServerStats&   stats	   = found->second;
+	const uint16_t server_port = parsed.tcp	  ? swap_u16(outbound ? parsed.tcp->DstPort : parsed.tcp->SrcPort)
 								 : parsed.udp ? swap_u16(outbound ? parsed.udp->DstPort : parsed.udp->SrcPort)
 											  : 0;
-	bool measured = true;
+	bool		   measured	   = true;
 #	ifdef LAGSW_FEATURE_SERVER_DISCOVERY
 	const uint16_t main_port = options_.features.server_discovery.port;
 	if (main_port != 0)
@@ -84,7 +84,7 @@ void NetMonitor::record(const uint8_t* packet, uint32_t length)
 	if (probe_port != 0 && server_port == probe_port)
 		measured = false;
 #	endif
-	Direction&	 direction = outbound ? stats.up : stats.down;
+	Direction& direction = outbound ? stats.up : stats.down;
 	++direction.packets;
 	++direction.packets_tick;
 	direction.bytes += length;
@@ -120,8 +120,8 @@ void NetMonitor::record(const uint8_t* packet, uint32_t length)
 	PortStats* port_stats = nullptr;
 	if (parsed.tcp || parsed.udp)
 	{
-		const uint32_t port_key	   = (parsed.tcp ? 1u << 16 : 0u) | server_port;
-		auto		   port_found  = ports_.find(port_key);
+		const uint32_t port_key	  = (parsed.tcp ? 1u << 16 : 0u) | server_port;
+		auto		   port_found = ports_.find(port_key);
 		if (port_found == ports_.end() && ports_.size() < kMaxPorts)
 		{
 			port_found				= ports_.emplace(port_key, PortStats{}).first;
@@ -152,8 +152,8 @@ void NetMonitor::record(const uint8_t* packet, uint32_t length)
 				stats.interarrival_jitter_ms += (std::fabs(gap - stats.prev_gap_ms) - stats.interarrival_jitter_ms) / 16.0;
 			stats.prev_gap_ms = gap;
 		}
-		stats.last_in = now;
-		stats.has_in  = true;
+		stats.last_in	  = now;
+		stats.has_in	  = true;
 		stats.has_silence = true;
 	}
 	else if (outbound && measured)
@@ -223,8 +223,8 @@ void NetMonitor::record(const uint8_t* packet, uint32_t length)
 	}
 	Flow& flow = stats.flows[key];
 	touch(flow, true, outbound ? source : dest, outbound ? dest : source);
-	const uint32_t seq	   = swap_u32(tcp.SeqNum);
-	const uint32_t payload = payload_length(parsed, length);
+	const uint32_t seq		  = swap_u32(tcp.SeqNum);
+	const uint32_t payload	  = payload_length(parsed, length);
 	const uint32_t end_seq	  = seq + payload + tcp.Syn + tcp.Fin;
 	const bool	   was_closed = flow.closed;
 

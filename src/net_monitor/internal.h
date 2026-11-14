@@ -14,33 +14,33 @@
 namespace net_monitor_detail {
 using Clock = std::chrono::steady_clock;
 
-inline constexpr size_t   kHistory			  = 600;  // seconds of history kept; wide terminals show as much as fits
-inline constexpr size_t   kRttWindow		  = 256;  // RTT samples used for the percentiles
-inline constexpr size_t   kPendingPerFlow	  = 128;
-inline constexpr size_t   kMaxFlowsPerServer = 256;
-inline constexpr size_t   kMaxPorts		  = 64;
-inline constexpr double   kStallMs			  = 250;  // an inbound gap at least this long counts as a stall
-inline constexpr size_t   kMaxEvents		  = 200;
-inline constexpr size_t   kRetransmitWindow  = 10;	 // seconds of history behind the retransmit alert
-inline constexpr uint64_t kMinAlertData	  = 20;	 // data packets needed in that window before a retransmit percentage means anything
-inline constexpr size_t   kEventRows		  = 4;
-inline constexpr auto	   kStatusLifetime	  = std::chrono::seconds(8);
-inline constexpr auto	   kCaptureRetry	  = std::chrono::seconds(5);
-inline constexpr auto	   kTickInterval	  = std::chrono::seconds(1);
-inline constexpr auto	   kFrameInterval	  = std::chrono::milliseconds(200);
+inline constexpr size_t	  kHistory			 = 600;	 // seconds of history kept; wide terminals show as much as fits
+inline constexpr size_t	  kRttWindow		 = 256;	 // RTT samples used for the percentiles
+inline constexpr size_t	  kPendingPerFlow	 = 128;
+inline constexpr size_t	  kMaxFlowsPerServer = 256;
+inline constexpr size_t	  kMaxPorts			 = 64;
+inline constexpr double	  kStallMs			 = 250;	 // an inbound gap at least this long counts as a stall
+inline constexpr size_t	  kMaxEvents		 = 200;
+inline constexpr size_t	  kRetransmitWindow	 = 10;	// seconds of history behind the retransmit alert
+inline constexpr uint64_t kMinAlertData		 = 20;	// data packets needed in that window before a retransmit percentage means anything
+inline constexpr size_t	  kEventRows		 = 4;
+inline constexpr auto	  kStatusLifetime	 = std::chrono::seconds(8);
+inline constexpr auto	  kCaptureRetry		 = std::chrono::seconds(5);
+inline constexpr auto	  kTickInterval		 = std::chrono::seconds(1);
+inline constexpr auto	  kFrameInterval	 = std::chrono::milliseconds(200);
 
-inline const char* const kReset  = "\033[0m";
-inline const char* const kDim	  = "\033[90m";
-inline const char* const kBold	  = "\033[1m";
-inline const char* const kGreen  = "\033[32m";
+inline const char* const kReset	 = "\033[0m";
+inline const char* const kDim	 = "\033[90m";
+inline const char* const kBold	 = "\033[1m";
+inline const char* const kGreen	 = "\033[32m";
 inline const char* const kYellow = "\033[33m";
-inline const char* const kRed	  = "\033[31m";
-inline const char* const kCyan	  = "\033[36m";
+inline const char* const kRed	 = "\033[31m";
+inline const char* const kCyan	 = "\033[36m";
 
 inline constexpr uint32_t kSizeLimits[] = {128, 512, 1024};
 inline const char* const  kSizeLabels[] = {"<128 B", "128-511 B", "512-1023 B", ">=1024 B"};
 
-inline constexpr double  kRttLimits[] = {25, 50, 100, 200, 500};
+inline constexpr double	 kRttLimits[] = {25, 50, 100, 200, 500};
 inline const char* const kRttLabels[] = {"<25 ms", "25-49 ms", "50-99 ms", "100-199 ms", "200-499 ms", ">=500 ms"};
 
 // Packet and statistics helpers (helpers.cc).

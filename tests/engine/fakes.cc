@@ -130,10 +130,7 @@ public:
 		state_->discarded_.push_back(meta.timestamp);
 	}
 
-	bool requires_reinjection_handoff(const backend::PacketMeta& meta) const override
-	{
-		return meta.native[0] == 1;
-	}
+	bool requires_reinjection_handoff(const backend::PacketMeta& meta) const override { return meta.native[0] == 1; }
 
 	backend::IoStatus match_reinjected(const uint8_t*, uint32_t, const backend::PacketMeta& meta, bool& matches, std::string&) override
 	{
@@ -182,9 +179,9 @@ void ChannelState::inject(const std::vector<uint8_t>& packet, int64_t id, bool o
 void ChannelState::inject_forwarded(const std::vector<uint8_t>& packet, int64_t id, bool outbound)
 {
 	Inbound inbound;
-	inbound.data = packet;
+	inbound.data		   = packet;
 	inbound.meta.timestamp = id;
-	inbound.meta.outbound = outbound;
+	inbound.meta.outbound  = outbound;
 	inbound.meta.native[0] = 1;
 	{
 		std::lock_guard<std::mutex> lock(m_);

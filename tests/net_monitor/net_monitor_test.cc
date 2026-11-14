@@ -135,8 +135,8 @@ void test_rtt_is_measured_from_data_to_ack()
 void test_monitor_and_profile_receive_packets_with_passive_latency()
 {
 	fakes::reset();
-	PacketEngineOptions options = options_with_server();
-	options.features.passive_latency.enabled = true;
+	PacketEngineOptions options				  = options_with_server();
+	options.features.passive_latency.enabled  = true;
 	options.features.passive_latency.delay_ms = 20;
 	PacketEngine engine(options);
 	engine.start_workers();
@@ -145,7 +145,7 @@ void test_monitor_and_profile_receive_packets_with_passive_latency()
 	engine.setup(1);
 
 	const auto passive = fakes::channel_with_filter("tcp");
-	const auto sniff = fakes::channel_with_filter("profile#0");
+	const auto sniff   = fakes::channel_with_filter("profile#0");
 	const auto profile = fakes::channel_with_filter("profile#1");
 	CHECK(passive && sniff && profile);
 	if (!passive || !sniff || !profile)
@@ -333,40 +333,40 @@ void test_silent_server_row()
 	monitor.toggle();
 	monitor.stop();
 
-	auto& stats = monitor.servers_[kServerAddress];
-	stats.up.packets = 10;
+	auto& stats		   = monitor.servers_[kServerAddress];
+	stats.up.packets   = 10;
 	stats.down.packets = 20;
-	stats.has_silence = true;
+	stats.has_silence  = true;
 	stats.pps_up.push(12);
 	stats.pps_down.push(34);
 	stats.rtt_samples = 2;
 	stats.last_rtt_ms = 42;
-	stats.rtt_sum_ms = 100;
-	stats.jitter_ms = 8;
-	stats.data_up = 20;
-	stats.retrans_up = 1;
+	stats.rtt_sum_ms  = 100;
+	stats.jitter_ms	  = 8;
+	stats.data_up	  = 20;
+	stats.retrans_up  = 1;
 	stats.rtt.push(42);
 	stats.score.push(87);
 	stats.alert_active[NetMonitor::alert_rtt] = true;
-	monitor.paused_ = true;
-	monitor.paused_at_ = Clock::now();
+	monitor.paused_							  = true;
+	monitor.paused_at_						  = Clock::now();
 
 	const auto row = [&] {
 		const std::string frame = monitor.render_frame(120, 0);
-		const size_t label = frame.find("!Test");
+		const size_t	  label = frame.find("!Test");
 		CHECK(label != std::string::npos);
 		if (label == std::string::npos)
 			return std::string();
 		const size_t start = frame.rfind('\n', label);
-		const size_t end = frame.find('\n', label);
+		const size_t end   = frame.find('\n', label);
 		return frame.substr(start + 1, end - start - 1);
 	};
 	stats.last_in = monitor.paused_at_ - std::chrono::milliseconds(29999);
 	CHECK(row().find(std::string(kRed) + "!Test") == 0);
-	stats.last_in = monitor.paused_at_ - std::chrono::milliseconds(30000);
-	const std::string expected = std::string(kDim) + "!" + pad(stats.label, 24) + std::string(18, ' ') +
-		pad_left("42 ms", 10) + std::string(27, ' ') + pad_left("30.0 s", 9) + pad_left("87", 7) + "  " +
-		std::string(21, ' ') + kReset + "\033[K";
+	stats.last_in			   = monitor.paused_at_ - std::chrono::milliseconds(30000);
+	const std::string expected = std::string(kDim) + "!" + pad(stats.label, 24) + std::string(18, ' ') + pad_left("42 ms", 10) +
+								 std::string(27, ' ') + pad_left("30.0 s", 9) + pad_left("87", 7) + "  " + std::string(21, ' ') + kReset +
+								 "\033[K";
 	CHECK(row() == expected);
 	CHECK(stats.rtt.values.size() == 1 && stats.data_up == 20);
 
@@ -377,20 +377,20 @@ void test_silent_server_row()
 	options.features.net_monitor.silent_timeout_ms = 0;
 	CHECK(row().find(std::string(kRed) + "!Test") == 0);
 	options.features.net_monitor.silent_timeout_ms = 30000;
-	stats.has_silence = false;
+	stats.has_silence							   = false;
 	CHECK(row().find(std::string(kRed) + "!Test") == 0);
 	stats.has_silence = true;
 	stats.rtt_samples = 0;
 	stats.score.values.clear();
-	const std::string no_samples = std::string(kDim) + "!" + pad(stats.label, 24) + std::string(18, ' ') +
-		pad_left("-", 10) + std::string(27, ' ') + pad_left("40.0 s", 9) + pad_left("-", 7) + "  " +
-		std::string(21, ' ') + kReset + "\033[K";
+	const std::string no_samples = std::string(kDim) + "!" + pad(stats.label, 24) + std::string(18, ' ') + pad_left("-", 10) +
+								   std::string(27, ' ') + pad_left("40.0 s", 9) + pad_left("-", 7) + "  " + std::string(21, ' ') + kReset +
+								   "\033[K";
 	CHECK(row() == no_samples);
 
 	// Resuming excludes paused time without restoring the interarrival state.
 	monitor.paused_at_ = Clock::now() - std::chrono::minutes(2);
-	stats.last_in = monitor.paused_at_ - std::chrono::seconds(30);
-	stats.has_in = true;
+	stats.last_in	   = monitor.paused_at_ - std::chrono::seconds(30);
+	stats.has_in	   = true;
 	CHECK(monitor.handle_key(platform::key::space));
 	CHECK(!stats.has_in);
 	CHECK(elapsed_ms(stats.last_in, Clock::now()) >= 30000 && elapsed_ms(stats.last_in, Clock::now()) < 31000);
@@ -400,31 +400,29 @@ void test_silent_server_row()
 	CHECK(row().find(std::string(kRed) + "!Test") == 0);
 }
 
-#if defined(LAGSW_FEATURE_SERVER_DISCOVERY) && defined(LAGSW_FEATURE_REGION_ENFORCEMENT)
+#	if defined(LAGSW_FEATURE_SERVER_DISCOVERY) && defined(LAGSW_FEATURE_REGION_ENFORCEMENT)
 void test_probes_do_not_update_silence_or_alerts()
 {
 	using namespace net_monitor_detail;
 	fakes::reset();
-	PacketEngineOptions options = options_with_server();
-	options.features.server_discovery.port = 2000;
+	PacketEngineOptions options					   = options_with_server();
+	options.features.server_discovery.port		   = 2000;
 	options.features.region_enforcement.probe_port = 3000;
-	options.features.net_monitor.alert_rtt_ms = 100;
-	options.features.net_monitor.alert_stall_ms = 500;
+	options.features.net_monitor.alert_rtt_ms	   = 100;
+	options.features.net_monitor.alert_stall_ms	   = 500;
 	PacketEngine engine(options);
-	NetMonitor monitor(engine, options);
+	NetMonitor	 monitor(engine, options);
 	monitor.toggle();
 	monitor.stop();
-	auto& stats = monitor.servers_[kServerAddress];
+	auto&	   stats	   = monitor.servers_[kServerAddress];
 	const auto feed_packet = [&](const Bytes& packet) { monitor.record(packet.data(), static_cast<uint32_t>(packet.size())); };
-	const auto tcp_out = [&](uint16_t port, uint32_t seq) {
+	const auto tcp_out	   = [&](uint16_t port, uint32_t seq) {
 		return ipv4_packet(kTcp, tcp_segment(1000, port, seq, 1, kAck | kPsh, 5, 10), kClient, kServer);
 	};
 	const auto tcp_in = [&](uint16_t port, uint32_t ack) {
 		return ipv4_packet(kTcp, tcp_segment(port, 1000, 1, ack, kAck), kServer, kClient);
 	};
-	const auto udp_in = [&](uint16_t port) {
-		return ipv4_packet(kUdp, udp_datagram(port, 1000, 10), kServer, kClient);
-	};
+	const auto udp_in = [&](uint16_t port) { return ipv4_packet(kUdp, udp_datagram(port, 1000, 10), kServer, kClient); };
 
 	// Probe traffic has RTT and retransmits of its own, but cannot create server alerts or a silence timestamp.
 	feed_packet(tcp_out(3000, 100));
@@ -464,9 +462,9 @@ void test_probes_do_not_update_silence_or_alerts()
 	CHECK(stats.alert_active[NetMonitor::alert_stall]);
 	CHECK(stats.alert_active[NetMonitor::alert_rtt]);
 	CHECK(stats.alert_active[NetMonitor::alert_retransmit]);
-	const double main_rtt = stats.last_rtt_ms;
-	const double main_jitter = stats.jitter_ms;
-	const uint64_t main_samples = stats.rtt_samples;
+	const double   main_rtt			= stats.last_rtt_ms;
+	const double   main_jitter		= stats.jitter_ms;
+	const uint64_t main_samples		= stats.rtt_samples;
 	const uint64_t main_retransmits = stats.retrans_up;
 	feed_packet(tcp_out(3000, 300));
 	probe_flow.pending.front().sent -= std::chrono::seconds(3);
@@ -482,7 +480,7 @@ void test_probes_do_not_update_silence_or_alerts()
 	feed_packet(udp_in(4000));
 	CHECK(stats.has_silence);
 }
-#endif
+#	endif
 
 void test_ports_sizes_and_handshakes()
 {

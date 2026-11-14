@@ -491,7 +491,7 @@ bool check_privileges(std::string& error)
 std::unique_ptr<PacketChannel> open(const OpenOptions& options, std::string& error)
 {
 	std::vector<linux_shared::CompiledRule> rules;
-	uint32_t					   position = 0;
+	uint32_t								position = 0;
 	if (!linux_shared::compile_filter(options.filter, options.forward, rules, error, position, options.include_forward))
 	{
 		error += " (at position " + std::to_string(position) + ")";

@@ -93,8 +93,8 @@ std::string NetMonitor::render_flow_view(int console_columns, int console_rows)
 			 pad_left(std::to_string(flow.server_port), port_cols) + "  " + kReset + color + pad(state, state_cols) + kReset +
 			 pad_left(format_size(static_cast<double>(flow.bytes_down)), bytes_cols) +
 			 pad_left(format_size(static_cast<double>(flow.bytes_up)), bytes_cols) +
-			 pad_left(format_ms(flow.last_rtt_ms, flow.rtt_samples > 0), rtt_cols) + pad_left(format_age(idle), idle_cols) +
-			 " " + pad_left(format_age(duration), 8));
+			 pad_left(format_ms(flow.last_rtt_ms, flow.rtt_samples > 0), rtt_cols) + pad_left(format_age(idle), idle_cols) + " " +
+			 pad_left(format_age(duration), 8));
 	}
 	line("");
 

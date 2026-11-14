@@ -10,17 +10,17 @@
 #include "platform.h"
 
 namespace logging_detail {
-std::string status_line;
-std::string status_right_line;
+std::string				 status_line;
+std::string				 status_right_line;
 std::vector<std::string> extra_status_lines;
-bool suspended = false;
+bool					 suspended = false;
 std::vector<std::string> suspended_backlog;
-std::string banner;
-int banner_rows = 0;
-int banner_columns = 0;
+std::string				 banner;
+int						 banner_rows	= 0;
+int						 banner_columns = 0;
 
 constexpr int min_banner_rows = 8;
-std::string banner_text_at_right(int columns)
+std::string	  banner_text_at_right(int columns)
 {
 	const std::string shown = banner.size() > static_cast<size_t>(columns) ? banner.substr(0, static_cast<size_t>(columns)) : banner;
 	return "\033[1;" + std::to_string(columns - static_cast<int>(shown.size()) + 1) + "H\033[90m" + shown + "\033[0m";
@@ -34,14 +34,18 @@ std::string banner_sequence(bool force)
 	const int columns = platform::console_width();
 	if (rows < min_banner_rows || columns <= 0)
 		return {};
-	std::string out = "\033" "7";
+	std::string out =
+		"\033"
+		"7";
 	if (force || rows != banner_rows || columns != banner_columns)
 	{
 		banner_rows	   = rows;
 		banner_columns = columns;
 		out += "\033[2;" + std::to_string(rows) + "r\033[1;1H\033[2K";
 	}
-	out += banner_text_at_right(columns) + "\033" "8";
+	out += banner_text_at_right(columns) +
+		   "\033"
+		   "8";
 	return out;
 }
 // Full-screen views own the whole screen, so the banner is drawn over their first row.
@@ -122,7 +126,7 @@ std::string pinned_status_block(int console_rows)
 	return out;
 }
 
-}
+}  // namespace logging_detail
 
 namespace logging {
 using namespace logging_detail;
@@ -235,7 +239,11 @@ void clear_banner()
 		return;
 	banner.clear();
 	// Resetting the scroll region homes the cursor, so it is put back where it was.
-	std::fputs("\033" "7\033[r\033" "8", stdout);
+	std::fputs(
+		"\033"
+		"7\033[r\033"
+		"8",
+		stdout);
 	std::fflush(stdout);
 }
 

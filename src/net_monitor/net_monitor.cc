@@ -203,7 +203,7 @@ bool NetMonitor::handle_key(int key)
 		{
 			// Measurements taken before the pause must not be paired with packets seen after it.
 			std::lock_guard<std::mutex> lock(mutex_);
-			const auto resumed_at = Clock::now();
+			const auto					resumed_at = Clock::now();
 			for (auto& entry : servers_)
 				if (entry.second.has_silence)
 					entry.second.last_in += resumed_at - paused_at_;

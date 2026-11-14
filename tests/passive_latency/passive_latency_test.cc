@@ -162,13 +162,13 @@ void test_passive_channel_is_distinct_from_profile_channels()
 void test_forwarded_packets_reach_profiles_after_passive_latency()
 {
 	fakes::reset();
-	PacketEngineOptions options = passive_options(100);
+	PacketEngineOptions options					= passive_options(100);
 	options.profiles[0].capture_options.forward = true;
-	options.profiles[0].delay_ms = 50;
+	options.profiles[0].delay_ms				= 50;
 	PacketEngine engine(options);
 	engine.start_workers();
 	engine.setup(1);
-	const auto passive = fakes::channel_with_filter("tcp");
+	const auto passive		   = fakes::channel_with_filter("tcp");
 	const auto profile_channel = fakes::channel_with_filter("profile#0");
 	CHECK(passive && profile_channel);
 	if (!passive || !profile_channel)
@@ -204,13 +204,13 @@ void test_forwarded_packets_reach_profiles_after_passive_latency()
 void test_forwarded_flush_and_sniff_profile()
 {
 	fakes::reset();
-	PacketEngineOptions options = passive_options(5000);
+	PacketEngineOptions options					= passive_options(5000);
 	options.profiles[0].capture_options.forward = true;
-	options.profiles[0].capture_options.sniff = true;
+	options.profiles[0].capture_options.sniff	= true;
 	PacketEngine engine(options);
 	engine.start_workers();
 	engine.setup(1);
-	const auto passive = fakes::channel_with_filter("tcp");
+	const auto passive		   = fakes::channel_with_filter("tcp");
 	const auto profile_channel = fakes::channel_with_filter("profile#0");
 	CHECK(passive && profile_channel);
 	if (!passive || !profile_channel)
@@ -233,12 +233,12 @@ void test_forwarded_flush_and_sniff_profile()
 void test_forwarded_flush_hands_packets_to_holding_profile()
 {
 	fakes::reset();
-	PacketEngineOptions options = passive_options(5000);
+	PacketEngineOptions options					= passive_options(5000);
 	options.profiles[0].capture_options.forward = true;
 	PacketEngine engine(options);
 	engine.start_workers();
 	engine.setup(1);
-	const auto passive = fakes::channel_with_filter("tcp");
+	const auto passive		   = fakes::channel_with_filter("tcp");
 	const auto profile_channel = fakes::channel_with_filter("profile#0");
 	CHECK(passive && profile_channel);
 	if (!passive || !profile_channel)

@@ -37,7 +37,7 @@ namespace {
 	constexpr uint32_t kSlotBytes = 4096;
 	// How long the module keeps a packet nobody answered for before it lets it go (its fail-open horizon), and how many packets one
 	// channel may hold at once; the NFQUEUE backend's queue is 16384 packets long and has no time limit.
-	constexpr uint32_t kHoldMs	= 60000;
+	constexpr uint32_t kHoldMs	= 120000;
 	constexpr uint32_t kMaxHeld = 16384;
 	constexpr uint32_t kMinIpv4 = 20;
 

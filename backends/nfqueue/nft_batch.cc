@@ -299,7 +299,10 @@ void NftBatch::add_release_guard(const std::string& chain, uint32_t release_bit)
 	commit(message);
 }
 
-void NftBatch::add_queue_rule(const std::string& chain, const linux_shared::CompiledRule& compiled, uint16_t queue_number, const AddressSets& sets)
+void NftBatch::add_queue_rule(const std::string&				chain,
+							  const linux_shared::CompiledRule& compiled,
+							  uint16_t							queue_number,
+							  const AddressSets&				sets)
 {
 	RulePtr rule(nftnl_rule_alloc());
 	if (!rule)
@@ -373,12 +376,12 @@ void NftBatch::add_queue_rule(const std::string& chain, const linux_shared::Comp
 	commit(message);
 }
 
-void NftBatch::add_channel(uint32_t							channel_id,
-						   uint16_t							queue_number,
-						   int								priority,
+void NftBatch::add_channel(uint32_t										  channel_id,
+						   uint16_t										  queue_number,
+						   int											  priority,
 						   const std::vector<linux_shared::CompiledRule>& rules,
-						   ChannelChains&					chains,
-						   uint32_t							release_bit)
+						   ChannelChains&								  chains,
+						   uint32_t										  release_bit)
 {
 	try
 	{

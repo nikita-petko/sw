@@ -311,13 +311,13 @@ void remove_table()
 	close_socket();
 }
 
-bool add_channel_rules(uint32_t							channel_id,
-					   uint16_t							queue_number,
-					   int								priority,
+bool add_channel_rules(uint32_t										  channel_id,
+					   uint16_t										  queue_number,
+					   int											  priority,
 					   const std::vector<linux_shared::CompiledRule>& rules,
-					   ChannelChains&					chains,
-					   std::string&						error,
-					   uint32_t							release_bit)
+					   ChannelChains&								  chains,
+					   std::string&									  error,
+					   uint32_t										  release_bit)
 {
 	std::lock_guard<std::mutex> lock(table_mutex);
 	if (!table_created)

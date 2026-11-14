@@ -93,7 +93,7 @@ bool compile_program(const std::string& filter, Program& out, std::string& error
 					break;
 				case linux_shared::MatchKind::ip_addr:
 					{
-						const uint16_t		  src	= match.endpoint == linux_shared::Endpoint::source ? SWDIV_SRC_IP_SRC : SWDIV_SRC_IP_DST;
+						const uint16_t		  src = match.endpoint == linux_shared::Endpoint::source ? SWDIV_SRC_IP_SRC : SWDIV_SRC_IP_DST;
 						std::vector<uint32_t> addrs = match.addrs;
 						std::sort(addrs.begin(), addrs.end());
 						addrs.erase(std::unique(addrs.begin(), addrs.end()), addrs.end());

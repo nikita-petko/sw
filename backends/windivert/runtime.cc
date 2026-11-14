@@ -26,7 +26,7 @@ decltype(&WinDivertShutdown)			WinDivertShutdown_fn			= nullptr;
 decltype(&WinDivertClose)				WinDivertClose_fn				= nullptr;
 decltype(&WinDivertSetParam)			WinDivertSetParam_fn			= nullptr;
 decltype(&WinDivertHelperCompileFilter) WinDivertHelperCompileFilter_fn = nullptr;
-decltype(&WinDivertHelperEvalFilter)	 WinDivertHelperEvalFilter_fn	 = nullptr;
+decltype(&WinDivertHelperEvalFilter)	WinDivertHelperEvalFilter_fn	= nullptr;
 decltype(&WinDivertHelperCalcChecksums) WinDivertHelperCalcChecksums_fn = nullptr;
 
 bool extract_resource(int resource_id, const std::filesystem::path& path)
@@ -79,12 +79,12 @@ void cleanup()
 
 bool load_functions()
 {
-#define LOAD_WINDIVERT_FUNCTION(name)                                                                  \
+#define LOAD_WINDIVERT_FUNCTION(name)                                                                                    \
 	name##_fn = reinterpret_cast<decltype(name##_fn)>(reinterpret_cast<void*>(GetProcAddress(windivert_module, #name))); \
-	if (name##_fn == nullptr)                                                                          \
-	{                                                                                                  \
-		LOG_ERROR("WinDivert.dll is missing exported function %s (error %lu)", #name, GetLastError()); \
-		return false;                                                                                  \
+	if (name##_fn == nullptr)                                                                                            \
+	{                                                                                                                    \
+		LOG_ERROR("WinDivert.dll is missing exported function %s (error %lu)", #name, GetLastError());                   \
+		return false;                                                                                                    \
 	}
 	LOAD_WINDIVERT_FUNCTION(WinDivertOpen);
 	LOAD_WINDIVERT_FUNCTION(WinDivertRecv);

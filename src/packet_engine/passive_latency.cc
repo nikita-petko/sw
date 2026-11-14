@@ -193,9 +193,9 @@ void PacketEngine::passive_latency_recv()
 			}
 			else
 			{
-				const DelayDirection direction = address.outbound ? DelayDirection::outbound : DelayDirection::inbound;
-				const uint64_t now = platform::tick_ms();
-				const uint64_t release_at = state_->passive_latency_model->release_at(direction, now);
+				const DelayDirection direction	= address.outbound ? DelayDirection::outbound : DelayDirection::inbound;
+				const uint64_t		 now		= platform::tick_ms();
+				const uint64_t		 release_at = state_->passive_latency_model->release_at(direction, now);
 				if (logging::group_accepts(logging::group::passive_latency_packet, logging::level::debug))
 				{
 					const PacketAddresses addresses = packet_addresses(packet_data, received_length);
@@ -254,7 +254,7 @@ bool PacketEngine::handoff_passive_packet(const uint8_t* packet, uint32_t length
 	{
 		if (!session || !session->handle)
 			continue;
-		bool matches = false;
+		bool		matches = false;
 		std::string error;
 		if (session->handle->match_reinjected(packet, length, meta, matches, error) != backend::IoStatus::ok)
 		{
@@ -345,7 +345,7 @@ void PacketEngine::flush_passive_latency_queue()
 		}
 	}
 	std::vector<backend::SendItem> items;
-	const auto send_batch = [&] {
+	const auto					   send_batch = [&] {
 		state_->passive_latency_handle->send_batch(items.data(), items.size());
 		for (const backend::SendItem& item : items)
 			log_passive_send("flush: sent packet", item.packet, item.length, item.status, item.sent, item.error);
@@ -364,7 +364,7 @@ void PacketEngine::flush_passive_latency_queue()
 			backend::SendItem item;
 			item.packet = packet->packet;
 			item.length = packet->length;
-			item.meta = packet->address;
+			item.meta	= packet->address;
 			items.push_back(std::move(item));
 		}
 	}

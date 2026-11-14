@@ -336,7 +336,9 @@ inline bool literal(const linux_shared::Leaf& leaf, bool negated, const Facts& f
 			{
 				const bool src_in = std::find(leaf.addrs.begin(), leaf.addrs.end(), f.src) != leaf.addrs.end();
 				const bool dst_in = std::find(leaf.addrs.begin(), leaf.addrs.end(), f.dst) != leaf.addrs.end();
-				const bool hit	  = leaf.side == linux_shared::Side::src ? src_in : leaf.side == linux_shared::Side::dst ? dst_in : (src_in || dst_in);
+				const bool hit	  = leaf.side == linux_shared::Side::src   ? src_in
+									: leaf.side == linux_shared::Side::dst ? dst_in
+																		   : (src_in || dst_in);
 				return hit != negated;
 			}
 		case LeafKind::port:

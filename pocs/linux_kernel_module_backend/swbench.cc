@@ -12,9 +12,10 @@
 //   through the rig swbench progcheck                       what SET_PROGRAM must accept and refuse swbench pktcheck --port P --iface IF
 //   verifies IP and UDP checksums of the packets arriving on IF (AF_PACKET) swbench tcpsink --port P            one connection: prints
 //   bytes, an FNV-1a hash and the peer address swbench tcpsend --dst IP --port P --bytes N [--seed S]
-//   swbench abicheck                        the rules of the stable interface: reserved and unused fields, unknown flags, verdicts and ioctls
-//   swbench backend --filter F [--forward yes] [--include-forward yes] [--sniff yes] [--priority N] [--delay-ms D] [--batch yes]
-//                   [--discard-every K] [--modify dport --to-port P] [--inline yes] [--seconds S]   the backend::open() channel, as the engine uses it
+//   swbench abicheck                        the rules of the stable interface: reserved and unused fields, unknown flags, verdicts and
+//   ioctls swbench backend --filter F [--forward yes] [--include-forward yes] [--sniff yes] [--priority N] [--delay-ms D] [--batch yes]
+//                   [--discard-every K] [--modify dport --to-port P] [--inline yes] [--seconds S]   the backend::open() channel, as the
+//                   engine uses it
 //   swbench backend-image FILE             loads a module file from memory (the embedded module's loader)
 //   swbench backend-load | backend-api       module loading by check_privileges(); the backend contract that needs no traffic
 // sink and sniff run until SIGINT/SIGTERM and then print their result. The -hold modes give every packet a verdict D ms after it
@@ -139,7 +140,15 @@ struct Samples
 	{
 		std::sort(us.begin(), us.end());
 		auto pct = [&](double p) { return us.empty() ? 0u : us[static_cast<size_t>(p * static_cast<double>(us.size() - 1))]; };
-		std::printf(" %s_p50_us=%u %s_p99_us=%u %s_p999_us=%u %s_max_us=%u", prefix, pct(0.50), prefix, pct(0.99), prefix, pct(0.999), prefix, us.empty() ? 0u : us.back());
+		std::printf(" %s_p50_us=%u %s_p99_us=%u %s_p999_us=%u %s_max_us=%u",
+					prefix,
+					pct(0.50),
+					prefix,
+					pct(0.99),
+					prefix,
+					pct(0.999),
+					prefix,
+					us.empty() ? 0u : us.back());
 	}
 };
 
@@ -242,15 +251,15 @@ int run_sink(const Args& args)
 	install_signals();
 	announce_ready();
 
-	constexpr unsigned	  kBatch = 64;
-	static char			  buffers[kBatch][2048];
-	mmsghdr				  msgs[kBatch];
-	iovec				  iov[kBatch];
-	uint64_t			  received = 0, corrupt = 0, dups = 0, reordered = 0;
-	uint64_t			  max_seq[8] = {};
-	unsigned			  len_min = 0xFFFFFFFFu, len_max = 0;
-	Samples				  latency;
-	std::vector<uint8_t>  seen[8];	// per flood stream (the high bits of the sequence number)
+	constexpr unsigned	 kBatch = 64;
+	static char			 buffers[kBatch][2048];
+	mmsghdr				 msgs[kBatch];
+	iovec				 iov[kBatch];
+	uint64_t			 received = 0, corrupt = 0, dups = 0, reordered = 0;
+	uint64_t			 max_seq[8] = {};
+	unsigned			 len_min = 0xFFFFFFFFu, len_max = 0;
+	Samples				 latency;
+	std::vector<uint8_t> seen[8];  // per flood stream (the high bits of the sequence number)
 	latency.us.reserve(1 << 20);
 	while (!g_stop)
 	{
@@ -490,14 +499,17 @@ int run_vmcheck(const Args& args)
 // is refused otherwise, unknown flags and verdicts and ioctls are refused with the errno that says so, and the answers carry no garbage.
 int run_abicheck(const Args&)
 {
-	int cases = 0, failed = 0;
+	int	 cases = 0, failed = 0;
 	auto expect = [&](const char* what, int result, int expected_errno) {
 		++cases;
 		const int got = result == 0 ? 0 : errno;
 		if (got != expected_errno)
 		{
 			++failed;
-			std::fprintf(stderr, "abicheck FAIL: %s: expected %s, got %s\n", what, expected_errno ? std::strerror(expected_errno) : "success",
+			std::fprintf(stderr,
+						 "abicheck FAIL: %s: expected %s, got %s\n",
+						 what,
+						 expected_errno ? std::strerror(expected_errno) : "success",
 						 got ? std::strerror(got) : "success");
 		}
 	};
@@ -528,16 +540,16 @@ int run_abicheck(const Args&)
 		swdiv_open_args a = open_args(SWDIV_OPEN_HOLD);
 		a.reserved3		  = 1;
 		expect("OPEN: reserved field set", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
-		a			= open_args(0x10);
+		a = open_args(0x10);
 		expect("OPEN: an unknown flag", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
-		a			= open_args(SWDIV_OPEN_HOLD);
-		a.priority	= 30001;
+		a		   = open_args(SWDIV_OPEN_HOLD);
+		a.priority = 30001;
 		expect("OPEN: priority out of range", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
-		a			= open_args(SWDIV_OPEN_HOLD);
-		a.hold_ms	= SWDIV_MAX_HOLD_MS + 1;
+		a		  = open_args(SWDIV_OPEN_HOLD);
+		a.hold_ms = SWDIV_MAX_HOLD_MS + 1;
 		expect("OPEN: hold_ms above the limit", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
-		a			= open_args(SWDIV_OPEN_HOLD);
-		a.max_held	= SWDIV_MAX_HELD + 1;
+		a		   = open_args(SWDIV_OPEN_HOLD);
+		a.max_held = SWDIV_MAX_HELD + 1;
 		expect("OPEN: max_held above the limit", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
 		a = open_args(SWDIV_OPEN_HOLD);
 		expect("OPEN: a valid request", ioctl(fd, SWDIVERT_IOC_OPEN, &a), 0);
@@ -567,12 +579,12 @@ int run_abicheck(const Args&)
 		expect("INJECT before START", ioctl(fd, SWDIVERT_IOC_INJECT, &early), EINVAL);
 		expect("START", ioctl(fd, SWDIVERT_IOC_START), 0);
 
-		swdiv_inject_args inject = {};
+		swdiv_inject_args inject	 = {};
 		unsigned char	  packet[64] = {};
-		inject.data				   = static_cast<__u64>(reinterpret_cast<uintptr_t>(packet));
-		inject.len				   = sizeof(packet);
-		inject.ifindex			   = 1;
-		inject.reserved			   = 1;
+		inject.data					 = static_cast<__u64>(reinterpret_cast<uintptr_t>(packet));
+		inject.len					 = sizeof(packet);
+		inject.ifindex				 = 1;
+		inject.reserved				 = 1;
 		expect("INJECT: reserved field set", ioctl(fd, SWDIVERT_IOC_INJECT, &inject), EINVAL);
 		inject.reserved = 0;
 		inject.flags	= 0x8;
@@ -581,11 +593,11 @@ int run_abicheck(const Args&)
 		inject.len	 = 0;
 		expect("INJECT: no bytes", ioctl(fd, SWDIVERT_IOC_INJECT, &inject), EINVAL);
 
-		swdiv_verdict		items[8] = {};
-		swdiv_verdict_args args	  = {};
-		args.items				  = static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
-		args.count				  = 1;
-		args.reserved			  = 1;
+		swdiv_verdict	   items[8] = {};
+		swdiv_verdict_args args		= {};
+		args.items					= static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
+		args.count					= 1;
+		args.reserved				= 1;
 		expect("VERDICT: reserved field set", ioctl(fd, SWDIVERT_IOC_VERDICT, &args), EINVAL);
 		args.reserved = 0;
 		args.count	  = 0;
@@ -602,7 +614,7 @@ int run_abicheck(const Args&)
 		};
 		auto verdict = [](uint32_t kind, uint64_t data, uint32_t len, uint32_t flags) {
 			swdiv_verdict v = {};
-			v.id			= 424242;	 // no such held packet
+			v.id			= 424242;  // no such held packet
 			v.verdict		= kind;
 			v.data			= data;
 			v.len			= len;
@@ -617,8 +629,10 @@ int run_abicheck(const Args&)
 			{"RESUME with flags set", verdict(SWDIV_V_RESUME, 0, 0, SWDIV_CALC_IP), EINVAL},
 			{"DROP with flags set", verdict(SWDIV_V_DROP, 0, 0, 0x80), EINVAL},
 			{"an unknown verdict", verdict(99, 0, 0, 0), EINVAL},
-			{"RESUME_MOD with an unknown flag", verdict(SWDIV_V_RESUME_MOD, static_cast<__u64>(reinterpret_cast<uintptr_t>(packet)), sizeof(packet), 0x4), EINVAL},
-			};
+			{"RESUME_MOD with an unknown flag",
+			 verdict(SWDIV_V_RESUME_MOD, static_cast<__u64>(reinterpret_cast<uintptr_t>(packet)), sizeof(packet), 0x4),
+			 EINVAL},
+		};
 		for (size_t index = 0; index < sizeof(list) / sizeof(list[0]); ++index)
 			items[index] = list[index].v;
 		args.count = sizeof(list) / sizeof(list[0]);
@@ -629,7 +643,10 @@ int run_abicheck(const Args&)
 			if (static_cast<int>(items[index].status) != list[index].status)
 			{
 				++failed;
-				std::fprintf(stderr, "abicheck FAIL: VERDICT item '%s': expected %s, got %s\n", list[index].what, std::strerror(list[index].status),
+				std::fprintf(stderr,
+							 "abicheck FAIL: VERDICT item '%s': expected %s, got %s\n",
+							 list[index].what,
+							 std::strerror(list[index].status),
 							 items[index].status ? std::strerror(static_cast<int>(items[index].status)) : "success");
 			}
 		}
@@ -1730,8 +1747,8 @@ int sniff_afpacket(const Args& args)
 			for (uint32_t i = 0; i < desc->hdr.bh1.num_pkts; ++i)
 			{
 				result.bytes += packet->tp_len;
-				const unsigned char* frame = reinterpret_cast<unsigned char*>(packet) + packet->tp_mac;
-				volatile unsigned char sink = *frame;
+				const unsigned char*   frame = reinterpret_cast<unsigned char*>(packet) + packet->tp_mac;
+				volatile unsigned char sink	 = *frame;
 				(void)sink;
 				uint64_t stamp;
 				if (packet->tp_snaplen > 14 && stamp_of_ip(frame + 14, packet->tp_snaplen - 14, stamp))

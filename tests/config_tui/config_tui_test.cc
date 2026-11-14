@@ -355,7 +355,7 @@ void test_run_saves_existing_file()
 void test_save_failures_preserve_original()
 {
 	TempDirectory	  directory;
-	const std::string path = directory.file("p.yml");
+	const std::string path	   = directory.file("p.yml");
 	const std::string original = new_profile_template();
 	write(path, original);
 	App app(services_in(directory), path);

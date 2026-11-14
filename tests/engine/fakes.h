@@ -64,10 +64,10 @@ private:
 	std::vector<SentPacket> sent_;
 	std::vector<int64_t>	discarded_;
 	std::vector<size_t>		batch_sizes_;
-	size_t					consumed_	   = 0;
-	bool					recv_shutdown_ = false;
-	bool					closed_		   = false;
-	bool					fail_sends_	   = false;
+	size_t					consumed_		  = 0;
+	bool					recv_shutdown_	  = false;
+	bool					closed_			  = false;
+	bool					fail_sends_		  = false;
 	bool					match_reinjected_ = false;
 };
 
