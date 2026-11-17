@@ -34,3 +34,5 @@ misc/
 dist/
 
 *.bak
+
+kernels/

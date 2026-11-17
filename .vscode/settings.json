@@ -3,6 +3,16 @@
   "C_Cpp.default.intelliSenseMode": "clang-x64",
   "C_Cpp.default.compileCommands": "${workspaceFolder}/.vscode/compile_commands.json",
 
+  "files.watcherExclude": {
+    "**/kernels/**": true
+  },
+  "search.exclude": {
+    "**/kernels/**": true
+  },
+  "C_Cpp.files.exclude": {
+    "**/kernels/**": true
+  },
+
   "yaml.schemas": {
     "schemas/profiles.schema.json": "*.sw.yml"
   }
