@@ -251,30 +251,29 @@ static int swdiv_mmap(struct file *file, struct vm_area_struct *vma)
 	const unsigned long cons_pgoff = ((unsigned long)SWDIV_MAX_RING_BYTES + PAGE_SIZE) >> PAGE_SHIFT;
 	int ret = -EINVAL;
 
-	mutex_lock(&handle->lock);
-	if (!handle->ring_ready)
-		goto out;
+	/*
+	 * No handle->lock here: mmap() runs with mmap_lock held, while ioctls take handle->lock and then fault on user memory (mmap_lock),
+	 * so taking it would invert the order. The ring is set up once under the lock and published by the release store in swdiv_do_open();
+	 * nothing mmap() reads changes after that.
+	 */
+	if (!smp_load_acquire(&handle->ring_ready))
+		return -EINVAL;
 
 	if (vma->vm_pgoff == 0) {
 		/* The ring itself is read-only for user space: the kernel is the only writer of slots and the producer count */
-		if (length != handle->ring.data_bytes) {
-			goto out;
-		}
-		if (vma->vm_flags & VM_WRITE) {
-			ret = -EPERM;
-			goto out;
-		}
+		if (length != handle->ring.data_bytes)
+			return -EINVAL;
+		if (vma->vm_flags & VM_WRITE)
+			return -EPERM;
 		vm_flags_clear(vma, VM_MAYWRITE);
 		vm_flags_set(vma, VM_DONTEXPAND | VM_DONTDUMP);
 		ret = remap_vmalloc_range(vma, handle->ring.hdr, 0);
 	} else if (vma->vm_pgoff == cons_pgoff) {
 		if (length != PAGE_SIZE)
-			goto out;
+			return -EINVAL;
 		vm_flags_set(vma, VM_DONTEXPAND | VM_DONTDUMP);
 		ret = vm_insert_page(vma, vma->vm_start, handle->ring.cons_page);
 	}
-out:
-	mutex_unlock(&handle->lock);
 	return ret;
 }
 

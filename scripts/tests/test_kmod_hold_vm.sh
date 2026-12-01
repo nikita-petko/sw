@@ -2,19 +2,23 @@
 # Builds nothing: runs the Phase 3 tests of the swdivert module (scripts/tests/test_kmod_hold.sh) inside a throw-away VM that boots the
 # host's kernel (scripts/tests/kmod_vm.sh), so no root is needed and the host kernel never loads the module.
 # Build first: xmake build swdivert swbench       (the mode and architecture of `xmake f` decide which build is used)
-# usage: scripts/tests/test_kmod_hold_vm.sh [--cpus N] [--mem MB] [--slub-debug FLAGS] [test-name ...]
+# usage: scripts/tests/test_kmod_hold_vm.sh [--cpus N] [--mem MB] [--slub-debug FLAGS] [--timeout SEC] [--keep] [--klog] [test-name ...]
+#        --keep leaves the VM's initramfs and console log in /tmp/kmodvm.* (removed otherwise)
 #        scripts/tests/test_kmod_hold_vm.sh --slub-debug "" bench       divert-and-resume against NFQUEUE (timing: no slab debugging)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 vm_args=()
 while [ $# -gt 0 ]; do
 	case "$1" in
-	--cpus | --mem | --slub-debug) vm_args+=("$1" "$2"); shift 2 ;;
+	--cpus | --mem | --slub-debug | --timeout) vm_args+=("$1" "$2"); shift 2 ;;
+	--klog) vm_args+=("$1"); shift ;;
+	--keep) vm_args+=("$1"); shift ;;
 	*) break ;;
 	esac
 done
 newest() { find "$root/build/linux/x86_64" -name "$1" -type f -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-; }
-ko="$(newest swdivert.ko)"; swbench="$(newest swbench)"
+# KMOD_KO / SWBENCH choose the files when the newest module is not the one built for the kernel being booted (KERNEL_IMAGE)
+ko="${KMOD_KO:-$(newest swdivert.ko)}"; swbench="${SWBENCH:-$(newest swbench)}"
 [ -n "$ko" ] && [ -n "$swbench" ] || { echo "build first: xmake f -a x86_64 && xmake build swdivert swbench" >&2; exit 1; }
 echo "module: $ko" >&2
 
@@ -44,5 +48,5 @@ if [ -x "$sign_tool" ] && command -v openssl > /dev/null; then
 	"$sign_tool" sha256 "$work/key.pem" "$work/cert.der" "$work/signed.ko"
 	variant_files+=(--file "$work/signed.ko")
 fi
-"$root/scripts/tests/kmod_vm.sh" --cpus 8 --mem 3072 "${vm_args[@]}" --timeout 600 --file "$ko" --file "$swbench" "${variant_files[@]}" \
+"$root/scripts/tests/kmod_vm.sh" --cpus 8 --mem 3072 --timeout 600 "${vm_args[@]}" --file "$ko" --file "$swbench" "${variant_files[@]}" \
 	-- "$root/scripts/tests/test_kmod_hold.sh" /opt/swdivert.ko /opt/swbench "$@"

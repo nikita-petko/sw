@@ -59,6 +59,8 @@ int run_backend(const std::vector<std::string>& arguments);
 int run_backend_load(const std::vector<std::string>& arguments);
 int run_backend_image(const std::vector<std::string>& arguments);
 int run_backend_api(const std::vector<std::string>& arguments);
+// stress.cc: Phase 8 stress scenarios
+int run_stress(const std::vector<std::string>& arguments);
 
 namespace {
 std::atomic<bool> g_stop{false};
@@ -1989,6 +1991,8 @@ int main(int argc, char** argv)
 		return run_backend_image(args.v);
 	if (command == "backend-api")
 		return run_backend_api(args.v);
+	if (command == "stress")
+		return run_stress(args.v);
 	if (command == "tcpsink")
 		return run_tcpsink(args);
 	if (command == "tcpsend")

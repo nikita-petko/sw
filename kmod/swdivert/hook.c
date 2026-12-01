@@ -11,7 +11,7 @@
 
 #include "swdivert.h"
 
-unsigned int swdiv_hook(void *priv, struct sk_buff *skb, const struct nf_hook_state *state)
+static unsigned int swdiv_hook_bh(void *priv, struct sk_buff *skb, const struct nf_hook_state *state)
 {
 	struct swdiv_handle *handle = priv;
 	struct swdiv_cpu_stats *stats = this_cpu_ptr(handle->stats);
@@ -43,6 +43,20 @@ unsigned int swdiv_hook(void *priv, struct sk_buff *skb, const struct nf_hook_st
 		stats->truncated++;
 	swdiv_notify(handle);
 	return NF_ACCEPT;
+}
+
+/*
+ * LOCAL_OUT hooks run in the sender's process context, where the task can be preempted or migrated and a softirq can run the same hook
+ * on this CPU. The hook updates per-CPU counters without atomics, so it runs with bottom halves off, as it does in softirq context.
+ */
+unsigned int swdiv_hook(void *priv, struct sk_buff *skb, const struct nf_hook_state *state)
+{
+	unsigned int verdict;
+
+	local_bh_disable();
+	verdict = swdiv_hook_bh(priv, skb, state);
+	local_bh_enable();
+	return verdict;
 }
 
 /*

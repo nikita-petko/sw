@@ -11,6 +11,7 @@
 #                 of the whole standard library
 #   --slub-debug  slub_debug= flags (default FZP: sanity checks, red zones, poisoning: catches use-after-free and overflows of slab objects;
 #                 "" turns it off, which is what you want for timing)
+#   --klog        kernel messages on the console, and a lockup, RCU stall or hung task panics with its stack (to diagnose a VM that stalls)
 # The VM's console output is streamed; the exit status is the script's. A kernel panic or a timeout is a failure.
 set -euo pipefail
 
@@ -23,8 +24,10 @@ files=()
 py_modules=""
 keep=0
 slab_debug="FZP"
+klog=0
 while [ $# -gt 0 ]; do
 	case "$1" in
+	--klog) klog=1; shift ;;
 	--mem) mem="$2"; shift 2 ;;
 	--cpus) cpus="$2"; shift 2 ;;
 	--timeout) timeout_s="$2"; shift 2 ;;
@@ -138,16 +141,25 @@ echo "127.0.0.1 localhost" > "$stage/etc/hosts"
 
 args=""
 for a in "$@"; do args="$args '${a//\'/\'\\\'\'}'"; done
+# --klog: the kernel's messages reach the console, and a soft lockup, an RCU stall or a hung task panics at once with its stack, which is
+# how a VM that stalls silently is diagnosed (by default the console is quiet and such a VM just times out)
+klog_init='echo 0 > /proc/sys/kernel/printk 2>/dev/null || true'
+klog_args=""
+if [ "$klog" = 1 ]; then
+	klog_init='echo 7 > /proc/sys/kernel/printk; for f in panic_on_rcu_stall hung_task_panic; do echo 1 > /proc/sys/kernel/$f 2>/dev/null; done; echo 60 > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null || true'
+	klog_args="loglevel=7 softlockup_panic=1 hardlockup_panic=1 nmi_watchdog=1"
+fi
 cat > "$stage/init" <<EOF
 #!/bin/bash
 export PATH=/usr/bin
 mount -t proc proc /proc
 mount -t sysfs sys /sys
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null || true
 mount -t devtmpfs dev /dev
 mount -t tmpfs tmp /tmp
 mount -t tmpfs run /run
 mkdir -p /dev/pts /sys/fs/cgroup
-echo 0 > /proc/sys/kernel/printk 2>/dev/null || true
+${klog_init}
 ip link set lo up
 cd /opt
 set +e
@@ -165,10 +177,12 @@ echo "== initramfs $(du -h "$img" | cut -f1), kernel $release, ${mem} MB, ${cpus
 
 log="$work/console.log"
 set +e
+# stdin is /dev/null on purpose: with -nographic QEMU takes over the terminal on its stdin, and `timeout` runs it in a background process
+# group, where touching the terminal stops it silently (no output at all until the timeout) when this script is run from a shell.
 timeout "$timeout_s" qemu-system-x86_64 -enable-kvm -cpu host -smp "$cpus" -m "$mem" -nographic -no-reboot \
 	-kernel "$kernel_image" -initrd "$img" \
-	-append "console=ttyS0 panic=-1 oops=panic rdinit=/init loglevel=4 net.ifnames=0 ${slab_debug:+slub_debug=$slab_debug}" \
-	-nic none 2>&1 | tee "$log" | sed -u 's/\r$//'
+	-append "console=ttyS0 panic=-1 oops=panic rdinit=/init loglevel=4 net.ifnames=0 log_buf_len=16M ${klog_args} ${slab_debug:+slub_debug=$slab_debug}" \
+	-nic none < /dev/null 2>&1 | tee "$log" | sed -u 's/\r$//'
 set -e
 code="$(sed -n 's/.*VM-EXIT:\([0-9]*\).*/\1/p' "$log" | tail -1)"
 if [ -z "$code" ]; then

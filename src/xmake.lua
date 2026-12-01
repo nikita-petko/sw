@@ -1,5 +1,5 @@
 target("lagsw")
-    set_version("8")
+    set_version("9")
     set_kind("binary")
     add_files("*.cc", "log/*.cc", "packet_mode/*.cc", "passive_latency/*.cc", "net_monitor/*.cc", "config_tui/*.cc", "options/*.cc", "packet_engine/*.cc")
 

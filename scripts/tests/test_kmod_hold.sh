@@ -140,10 +140,14 @@ flood_bg() {
 
 set_param() { echo "$2" > "/sys/module/swdivert/parameters/$1"; }
 module_refs() { lsmod | awk '$1 == "swdivert" {print $3}'; }
+STRESS_TESTS="stress_teardown stress_chains stress_churn stress_limits edge reload hotplug faultinj"
 want_test() {
 	[ "${#only[@]}" -eq 0 ] && return 0
 	local t
-	for t in "${only[@]}"; do [ "$t" = "$1" ] && return 0; done
+	for t in "${only[@]}"; do
+		[ "$t" = "$1" ] && return 0
+		[ "$t" = stress ] && case " $STRESS_TESTS " in *" $1 "*) return 0 ;; esac
+	done
 	return 1
 }
 
@@ -1099,7 +1103,12 @@ t_sniff() {
 	check "sniff only: everything forwarded untouched ($sent sent, $recv received)" eq "$recv" "$sent"
 	check "sniff only: everything captured ($(kv "$tmp/reader.out" captured))" eq "$(kv "$tmp/reader.out" captured)" "$sent"
 	check "sniff only: nothing was held or dropped" eq "$(kv "$tmp/sink.out" dups)/$(kv "$tmp/sink.out" corrupt)/$(kv "$tmp/reader.out" dropped)" "0/0/0"
-	check "sniff only: the wake-up is batched at 100 kpps ($(kv "$tmp/reader.out" wakeups) wake-ups for $sent packets)" le "$(kv "$tmp/reader.out" wakeups)" "$((sent / 2))"
+	# Batching needs packets closer together than wake_us. A sanitizer kernel (lockdep or KCSAN) slows the sender below that, so there the numbers are only shown
+	if [ -e /proc/lockdep_stats ] || [ -e /sys/kernel/debug/kcsan ]; then
+		echo "info sniff only: wake-ups at 100 kpps not checked on an instrumented kernel ($(kv "$tmp/reader.out" wakeups) wake-ups for $sent packets)"
+	else
+		check "sniff only: the wake-up is batched at 100 kpps ($(kv "$tmp/reader.out" wakeups) wake-ups for $sent packets)" le "$(kv "$tmp/reader.out" wakeups)" "$((sent / 2))"
+	fi
 	rig_down
 }
 
@@ -1146,6 +1155,186 @@ bench_row() { # bench_row LABEL PPS ; the sink and reader are running, the rig i
 		"$([ -n "${BENCH_FILL:-}" ] && echo "$(kv "$tmp/sink.out" corrupt)" || echo -)" \
 		"$([ -n "$captured" ] && echo "$(kv "$tmp/reader.out" dropped)" || echo -)"
 	unset PID_reader
+}
+
+# ---- Phase 8: stress, limits, fault injection (pocs/kmod_hardening.md steps 10-16). Not in the default run: name them, or pass "stress" ----
+# Env: STRESS_SECONDS (default 20) STRESS_SEED STRESS_CHURN (iterations, 100) STRESS_RELOADS (cycles, 100)
+refs_zero() {
+	local i
+	for i in $(seq 1 100); do [ "$(module_refs)" = 0 ] && return 0; sleep 0.05; done
+	return 1
+}
+last_line() { tail -1 "$1" 2>/dev/null | cut -c1-230; }
+# Allocation failures are injected into a program started this way (and its children and threads) only
+fi_run() { bash -c 'echo 1 > /proc/self/make-it-fail; exec "$@"' _ "$@"; }
+
+# The VM hides kernel messages from its console, so a stall would be silent: show the interesting ones as they come
+WATCHING=""
+watch_kernel() {
+	[ -n "$WATCHING" ] && return
+	WATCHING=1
+	( dmesg -w 2> /dev/null | grep --line-buffered -E 'BUG|WARNING:|lockdep|stall|hung|KASAN|Oops|Call Trace' | sed -u 's/^/  dmesg: /' ) &
+	BG_PIDS+=($!)
+}
+
+# guard_run SECONDS OUTFILE COMMAND...: runs the command. One that has not finished in time may be stuck in the kernel (nothing can kill
+# that), so the blocked tasks and the interesting part of the kernel log are written out for the report; returns 124 then.
+guard_run() {
+	local limit="$1" out="$2" pid i
+	shift 2
+	"$@" > "$out" 2>&1 &
+	pid=$!
+	BG_PIDS+=("$pid")
+	for ((i = 0; i < limit * 10; i++)); do
+		kill -0 "$pid" 2> /dev/null || { wait "$pid"; return $?; }
+		sleep 0.1
+	done
+	echo "  HUNG: $* did not finish in ${limit}s; blocked tasks and the end of the kernel log:"
+	echo 1 > /proc/sys/kernel/sysrq 2> /dev/null
+	echo w > /proc/sysrq-trigger 2> /dev/null; sleep 1
+	dmesg | tail -n 300 | head -250 | cut -c1-200
+	kill -9 "$pid" 2> /dev/null
+	return 124
+}
+
+t_stress_teardown() {
+	ip link set lo up
+	guard_run $((${STRESS_SECONDS:-20} * 3 + 60)) "$tmp/st_teardown.out" "$swbench" stress teardown --seconds "${STRESS_SECONDS:-20}" --seed "${STRESS_SEED:-1}"
+	local rc=$?
+	check "teardown races: STOP/START, VERDICT, filters, INJECT, mmap, poll and close against each other ran to the end ($(last_line "$tmp/st_teardown.out"))" eq "$rc" 0
+	check "teardown races: the module can be used afterwards and nothing references it" eq "$(kv "$tmp/st_teardown.out" still_works)/$(refs_zero && echo 0 || echo busy)" "1/0"
+}
+
+t_stress_chains() {
+	ip link set lo up
+	guard_run $((${STRESS_SECONDS:-20} * 3 + 60)) "$tmp/st_chains.out" "$swbench" stress chains --seconds "${STRESS_SECONDS:-20}" --seed "${STRESS_SEED:-1}" --handles 12
+	local rc=$?
+	check "many handles, started, stopped and reopened under load: every packet exactly once ($(last_line "$tmp/st_chains.out"))" eq "$rc" 0
+	guard_run 90 "$tmp/st_pool.out" "$swbench" stress chains --pool yes --seed "${STRESS_SEED:-1}"
+	local rc=$?
+	check "12 equal holding handles on two hooks: every packet exactly once ($(last_line "$tmp/st_pool.out"))" eq "$rc" 0
+	echo "info release-mark pool: $(kv "$tmp/st_pool.out" double_held) of 12 handles held a loopback packet twice (the guard marks cover 8)"
+	check "chains: nothing references the module afterwards" refs_zero
+}
+
+t_stress_churn() {
+	modprobe veth 2> /dev/null
+	# KASAN keeps freed objects in quarantine, which makes the slab counts of the namespace check meaningless there
+	local quarantine=0
+	grep -q ' __asan_load8$' /proc/kallsyms && quarantine=1
+	SWB_QUARANTINE=$quarantine guard_run 400 "$tmp/st_churn.out" "$swbench" stress churn --iterations "${STRESS_CHURN:-100}" --seed "${STRESS_SEED:-1}"
+	local rc=$?
+	check "namespace churn (exit, close, SIGKILL, device removal with packets held): ($(last_line "$tmp/st_churn.out"))" eq "$rc" 0
+	[ "$rc" = 0 ] || head -12 "$tmp/st_churn.out" | cut -c1-200 | sed 's/^/     /'
+	check "namespace churn: nothing references the module afterwards" refs_zero
+}
+
+t_stress_limits() {
+	guard_run 300 "$tmp/st_limits.out" "$swbench" stress limits --what all
+	local rc=$?
+	check "limits: largest rings, max_held with 70000 packets, a hold_ms expiry storm and fork" eq "$rc" 0
+	cut -c1-220 "$tmp/st_limits.out" | sed 's/^/info /'
+	check "limits: nothing references the module afterwards" refs_zero
+}
+
+# One round of the fragment/IP-option test: edge_case DESCRIPTION OPTIONS(yes|no) HOLDER(hold|none)
+edge_case() {
+	local want=90
+	start_bg edge_recv server "$swbench" stress edge-recv --port $PORT --count $want --seconds 60 || return
+	[ "$3" = hold ] && { start_bg reader "$swbench" sniff --mode swdiv-hold --delay-ms 0 --filter "udp" || return; }
+	ns client "$swbench" stress edge-send --dst 10.10.2.2 --port $PORT --count $want ${2:+--options $2} > "$tmp/edge_send.out" 2>&1
+	wait "$PID_edge_recv" 2>/dev/null
+	[ "$3" = hold ] && stop_bg reader
+	check "$1: every datagram arrived once, intact ($(last_line "$tmp/edge_recv.out"))" eq "$(kv "$tmp/edge_recv.out" edge_once)/$(kv "$tmp/edge_recv.out" edge_corrupt)" "$want/0"
+	[ "$3" = hold ] && check "$1: the fragments were held ($(kv "$tmp/reader.out" held) held)" gt "$(kv "$tmp/reader.out" held)" 0
+}
+t_edge() {
+	rig_up || return
+	edge_case "edge, no holder (baseline)" no none
+	edge_case "edge: datagrams from 1 B to 60000 B (fragments at FORWARD), held" no hold
+	edge_case "edge: the same with IP options (record route), held" yes hold
+	rig_down
+}
+
+# The module is loaded and unloaded over and over while traffic flows on the forward path
+t_reload() {
+	watch_kernel
+	rig_up || return
+	local n="${STRESS_RELOADS:-100}" i busy_ok=0 loop_bad=0
+	start_bg sink server "$swbench" sink --port $PORT --verify yes
+	flood_bg 2000 $((n / 3 + 30)) 200
+	for i in $(seq 1 "$n"); do
+		start_bg cyc "$swbench" stress cycle --ms 150 --hold yes --swap yes --port $PORT || { loop_bad=1; break; }
+		rmmod swdivert 2> /dev/null && { loop_bad=1; echo "  rmmod succeeded with a handle open (cycle $i)"; break; }
+		busy_ok=$((busy_ok + 1))
+		wait "$PID_cyc" 2> /dev/null
+		[ $((i % 25)) = 0 ] && echo "  reload: $i cycles"
+		refs_zero || { loop_bad=1; echo "  the module is still referenced after the handle closed (cycle $i)"; break; }
+		rmmod swdivert 2> "$tmp/rmmod.err" || { loop_bad=1; echo "  rmmod failed (cycle $i): $(cat "$tmp/rmmod.err")"; break; }
+		insmod "$ko" || { loop_bad=1; echo "  insmod failed (cycle $i)"; break; }
+		for _ in $(seq 1 100); do [ -c /dev/swdivert ] && break; sleep 0.02; done
+	done
+	check "reload: $i cycles of insmod, a handle on the forward path with program swaps, rmmod; EBUSY while it is open ($busy_ok times)" eq "$loop_bad" 0
+	[ -c /dev/swdivert ] || insmod "$ko"
+	wait "$FLOOD_PID" 2> /dev/null; sleep 0.5
+	stop_bg sink
+	check "reload: no packet was lost or delayed for good by the reloading ($(kv "$tmp/flood.out" sent) sent, $(kv "$tmp/sink.out" received) received)" eq "$(kv "$tmp/sink.out" received)" "$(kv "$tmp/flood.out" sent)"
+	check "reload: nothing was duplicated or corrupted" eq "$(kv "$tmp/sink.out" dups)/$(kv "$tmp/sink.out" corrupt)" "0/0"
+	rig_down
+}
+
+# CPUs go away and come back while packets are held and timers and per-CPU counters are in use
+t_hotplug() {
+	local cpus=(/sys/devices/system/cpu/cpu[1-9]*/online)
+	[ -e "${cpus[0]}" ] || { echo "info no hot-pluggable CPUs in this kernel: skipped"; return; }
+	rig_up || return
+	start_bg sink server "$swbench" sink --port $PORT --verify yes
+	start_bg readerA "$swbench" sniff --mode swdiv-hold --delay-ms 0 --port $PORT
+	start_bg readerB "$swbench" sniff --mode swdiv-hold --delay-ms 20 --port $PORT --prio 10
+	flood_bg 5000 20 400
+	local end=$((SECONDS + 18)) n=0 f
+	watch_kernel
+	while [ "$SECONDS" -lt "$end" ]; do
+		f="${cpus[RANDOM % ${#cpus[@]}]}"
+		echo 0 > "$f" 2> /dev/null; sleep 0.1; echo 1 > "$f"; sleep 0.05
+		n=$((n + 1))
+		[ $((n % 20)) = 0 ] && echo "  hotplug: $n cycles"
+	done
+	for f in "${cpus[@]}"; do echo 1 > "$f" 2> /dev/null; done
+	wait "$FLOOD_PID" 2> /dev/null; sleep 0.5
+	stop_bg readerB; stop_bg readerA; stop_bg sink
+	check "hotplug: $n CPU offline/online cycles under held traffic: nothing lost ($(kv "$tmp/flood.out" sent) sent, $(kv "$tmp/sink.out" received) received)" eq "$(kv "$tmp/sink.out" received)" "$(kv "$tmp/flood.out" sent)"
+	check "hotplug: nothing duplicated or corrupted, both handles saw every packet" eq "$(kv "$tmp/sink.out" dups)/$(kv "$tmp/sink.out" corrupt)/$(kv "$tmp/readerA.out" held)" "0/0/$(kv "$tmp/flood.out" sent)"
+	rig_down
+}
+
+# Allocation failures (failslab, fail_page_alloc) in the processes that use the module: only clean errors, no oops, no leak
+t_faultinj() {
+	local fs=/sys/kernel/debug d
+	if [ ! -d $fs/failslab ] || [ ! -e /proc/self/make-it-fail ]; then echo "info fault injection is not in this kernel: skipped"; return; fi
+	for d in failslab fail_page_alloc; do
+		echo 3 > $fs/$d/probability; echo 1 > $fs/$d/interval; echo -1 > $fs/$d/times; echo Y > $fs/$d/task-filter
+		echo 0 > $fs/$d/verbose; echo N > $fs/$d/ignore-gfp-wait 2> /dev/null; echo 0 > $fs/$d/min-order 2> /dev/null
+	done
+	ip link set lo up
+	SWB_FAIL=1 guard_run 120 "$tmp/fi_teardown.out" fi_run "$swbench" stress teardown --seconds 15 --seed 2
+	local rc=$?
+	check "fault injection: teardown races ($(last_line "$tmp/fi_teardown.out"))" eq "$rc" 0
+	SWB_FAIL=1 guard_run 120 "$tmp/fi_chains.out" fi_run "$swbench" stress chains --seconds 15 --seed 2
+	local rc=$?
+	check "fault injection: handles under load, nothing duplicated or corrupted ($(last_line "$tmp/fi_chains.out"))" eq "$rc" 0
+	SWB_FAIL=1 guard_run 120 "$tmp/fi_limits.out" fi_run "$swbench" stress limits --what expiry
+	local rc=$?
+	check "fault injection: expiry storm ($(last_line "$tmp/fi_limits.out"))" eq "$rc" 0
+	rig_up && {
+		guard_run 180 "$tmp/fi_fuzz.out" fi_run "$swbench" fuzz --iterations 20000 --seed 3
+		rc=$?
+		check "fault injection: malformed INJECT/RESUME_MOD calls ($(last_line "$tmp/fi_fuzz.out"))" eq "$rc" 0
+		rig_down
+	}
+	for d in failslab fail_page_alloc; do echo 0 > $fs/$d/probability; done
+	"$swbench" stress limits --what fork > "$tmp/fi_after.out" 2>&1
+	check "fault injection: the module works normally afterwards and nothing references it" eq "$rc/$(refs_zero && echo 0)" "0/0"
 }
 
 t_bench() {
@@ -1251,7 +1440,7 @@ dmesg_before="$(dmesg | wc -l)"
 
 default_tests=(sniff filter_string filter_set filter_swap filter_bad vmcheck progcheck abi backend_api backend_load backend_image backend_caps backend_local_out backend_local_in backend_forward backend_all backend_direction backend_modify backend_loopback backend_tcp backend_sigkill mod_payload mod_grow mod_shrink mod_tcp mod_tcp_nat mod_bad mod_dst chain_order priority_equal inject_twin inject_chain race_mod fuzz resume_now delay drop_verdict tcp tcp_nat sigkill_hold graceful_stop hold_timeout max_held device_removal rate race)
 [ "${#only[@]}" -eq 0 ] && only=("${default_tests[@]}")
-for t in sniff filter_string filter_set filter_swap filter_bad vmcheck progcheck abi backend_api backend_load backend_image backend_caps backend_local_out backend_local_in backend_forward backend_all backend_direction backend_modify backend_loopback backend_tcp backend_sigkill mod_payload mod_grow mod_shrink mod_tcp mod_tcp_nat mod_bad mod_dst chain_order priority_equal inject_twin inject_chain race_mod fuzz resume_now delay drop_verdict tcp tcp_nat sigkill_hold graceful_stop hold_timeout max_held device_removal rate race bench; do
+for t in sniff filter_string filter_set filter_swap filter_bad vmcheck progcheck abi backend_api backend_load backend_image backend_caps backend_local_out backend_local_in backend_forward backend_all backend_direction backend_modify backend_loopback backend_tcp backend_sigkill mod_payload mod_grow mod_shrink mod_tcp mod_tcp_nat mod_bad mod_dst chain_order priority_equal inject_twin inject_chain race_mod fuzz resume_now delay drop_verdict tcp tcp_nat sigkill_hold graceful_stop hold_timeout max_held device_removal rate race stress_teardown stress_chains stress_churn stress_limits edge reload hotplug faultinj bench; do
 	want_test "$t" || continue
 	echo "== $t"
 	"t_$t"
@@ -1261,9 +1450,28 @@ done
 echo "== module"
 for i in $(seq 1 40); do refs="$(module_refs)"; [ "$refs" = 0 ] && break; sleep 0.05; done
 check "no reference to the module is left" eq "$refs" 0
+# Step 8: objects nothing points to any more, with the module in their allocation stack. Needs kmemleak and debugfs (see kmod_vm.sh);
+# a held entry or a handle that leaked is unreferenced once its owner is gone, and the leak shows here while the module is still loaded.
+if [ -w /sys/kernel/debug/kmemleak ]; then
+	sleep 6; echo scan > /sys/kernel/debug/kmemleak; sleep 1; echo scan > /sys/kernel/debug/kmemleak
+	awk '/^unreferenced object/ { if (blk ~ /swdiv/) printf "%s", blk; blk = "" } { blk = blk $0 "\n" } END { if (blk ~ /swdiv/) printf "%s", blk }' /sys/kernel/debug/kmemleak > "$tmp/kmemleak.txt"
+	if [ -s "$tmp/kmemleak.txt" ]; then bad "kmemleak reports objects of the module:"; head -40 "$tmp/kmemleak.txt"; else ok "kmemleak: no leaked object of the module"; fi
+else
+	echo "info kmemleak is not available in this kernel: the leak check was skipped"
+fi
 rmmod swdivert 2> "$tmp/rmmod.err" && ok "rmmod succeeded" || bad "rmmod failed: $(cat "$tmp/rmmod.err")"
-if dmesg | tail -n +"$((dmesg_before + 1))" | grep -E 'BUG[: ]|WARNING:|Oops|KASAN|lockdep|Call Trace|general protection|kmem_cache_destroy|Slab cache|Poison|Redzone|refcount_t|use-after-free' > "$tmp/dmesg.txt"; then
-	bad "the kernel log shows a problem:"; head -20 "$tmp/dmesg.txt"
+# A KCSAN data-race report counts only when it names the module: the stock kernel races on its own (do_nanosleep / hrtimer_wakeup).
+dmesg | tail -n +"$((dmesg_before + 1))" | awk -v foreign="$tmp/kcsan_foreign.txt" '
+	function flush() { if (blk != "") { if (blk ~ /swdiv/) printf "%s", blk; else print "x" > foreign }; blk = ""; inreport = 0 }
+	/BUG: KCSAN/ { flush(); inreport = 1 }
+	inreport { blk = blk $0 "\n"; if (n++ > 0 && $0 ~ /={20,}/) { n = 0; flush() }; next }
+	{ print }
+	END { flush() }' > "$tmp/dmesg.filtered"
+[ -s "$tmp/kcsan_foreign.txt" ] && echo "note: $(wc -l < "$tmp/kcsan_foreign.txt") KCSAN report(s) outside the module were ignored"
+if grep -E 'BUG[: ]|WARNING:|Oops|KASAN|lockdep|Call Trace|general protection|kmem_cache_destroy|Slab cache|Poison|Redzone|refcount_t|use-after-free' "$tmp/dmesg.filtered" > "$tmp/dmesg.txt"; then
+	# The matching lines alone hide the stack: show the first reports with what follows them
+	bad "the kernel log shows a problem:"
+	grep -E -m 3 -A 30 'BUG[: ]|WARNING:|Oops|KASAN|lockdep|general protection|kmem_cache_destroy|Slab cache|Poison|Redzone|refcount_t|use-after-free' "$tmp/dmesg.filtered" | head -150
 else
 	ok "no BUG/WARNING/Oops/slab error in the kernel log"
 fi
