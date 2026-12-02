@@ -211,15 +211,15 @@ static void swdiv_entry_resume_mod(struct swdiv_handle *h, struct swdiv_held *e,
 	if (before.daddr != after.daddr && e->state.hook != NF_INET_LOCAL_IN) {
 		struct net_device *out;
 
-		skb_dst_drop(skb);
-		if (e->state.hook == NF_INET_LOCAL_OUT)
+		if (e->state.hook == NF_INET_LOCAL_OUT) {
+			/* Reads the packet's current route on entry and replaces it itself: the old one must still be there */
 			err = ip_route_me_harder(e->state.net, e->state.sk, skb, RTN_UNSPEC);
-		else
+		} else {
+			skb_dst_drop(skb);
 			err = ip_route_input(skb, iph->daddr, iph->saddr, inet_dsfield_to_dscp(iph->tos), e->state.in);
-		if (err) {
-			err = -ENETUNREACH;
-			goto fail;
 		}
+		if (err)
+			goto fail;
 		/* The hooks after this one are told the device the packet leaves through */
 		out = skb_dst(skb)->dev;
 		if (out != e->state.out) {
@@ -522,14 +522,17 @@ int swdiv_hold_verdicts(struct swdiv_handle *h, void __user *argp)
 		if (copy_from_user(&v, &items[i], sizeof(v)))
 			return -EFAULT;
 		if (v.verdict == SWDIV_V_RESUME_MOD) {
-			u8 *buf;
+			u8 *buf = NULL;
 			int total;
 
 			if (!v.len || v.len > SWDIV_MAX_PACKET || (v.flags & ~(SWDIV_CALC_IP | SWDIV_CALC_L4))) {
 				status = EINVAL;
-			} else if (IS_ERR(buf = memdup_user(u64_to_user_ptr(v.data), v.len))) {
-				status = -PTR_ERR(buf);
 			} else {
+				buf = memdup_user(u64_to_user_ptr(v.data), v.len);
+				if (IS_ERR(buf))
+					status = -PTR_ERR(buf);
+			}
+			if (!status) {
 				/* Bad bytes are refused before the packet is taken: it stays held (and the timeout still applies) */
 				total = swdiv_packet_check(buf, v.len);
 				if (total < 0) {

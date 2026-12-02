@@ -167,8 +167,13 @@ int swdiv_hook_start(struct swdiv_handle *handle)
 
 void swdiv_hook_stop(struct swdiv_handle *handle)
 {
-	/* Returns after every running callback has finished, so the ring can be freed afterwards */
 	nf_unregister_net_hooks(handle->net, handle->ops, handle->n_ops);
+	/*
+	 * nf_unregister_net_hooks() does not wait for callbacks that are running: it replaces the hook array and frees the old one
+	 * after a grace period. A packet can still be inside swdiv_hook(), adding a held entry or writing the ring, until the readers
+	 * of the old array are done. Everything after this (the final flush, freeing the ring and the handle) relies on that.
+	 */
+	synchronize_net();
 	handle->n_ops = 0;
 	if (handle->release_bit) {
 		swdiv_release_bit_put(handle->release_bit);

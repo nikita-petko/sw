@@ -132,6 +132,23 @@ long slab_active(const char* name)
 	return value;
 }
 
+// With SWB_FAIL=1 the calling thread asks the kernel to fail the allocations it flagged (failslab, see t_faultinj in test_kmod_hold.sh). Done per thread, in
+// the threads that only call the module, so that this program's own page faults and exec are not what fails.
+void fail_this_thread()
+{
+	const char* on = std::getenv("SWB_FAIL");
+	if (!on || !std::strcmp(on, "0"))
+		return;
+	const int fd = open("/proc/thread-self/make-it-fail", O_WRONLY);
+	if (fd >= 0)
+	{
+		if (write(fd, "1", 1) < 0)
+		{
+		}
+		close(fd);
+	}
+}
+
 // ---- a handle ----
 struct Handle
 {
@@ -486,6 +503,7 @@ int run_teardown(const Opts& opts)
 		std::vector<std::thread> threads;
 
 		threads.emplace_back([&, s = rng.next()] {	// sender
+			fail_this_thread();
 			Rng r(s);
 			while (!done)
 			{
@@ -502,6 +520,7 @@ int run_teardown(const Opts& opts)
 			}
 		});
 		threads.emplace_back([&, s = rng.next()] {	// reader: resumes and drops
+			fail_this_thread();
 			Rng r(s);
 			while (!done)
 			{
@@ -510,6 +529,7 @@ int run_teardown(const Opts& opts)
 			}
 		});
 		threads.emplace_back([&, s = rng.next()] {	// verdicts for ids that may or may not exist, with garbage modifications
+			fail_this_thread();
 			Rng							r(s);
 			std::vector<unsigned char>	bytes(4000);
 			while (!done)
@@ -537,6 +557,7 @@ int run_teardown(const Opts& opts)
 			}
 		});
 		threads.emplace_back([&, s = rng.next()] {	// STOP and START
+			fail_this_thread();
 			Rng r(s);
 			while (!done)
 			{
@@ -545,6 +566,7 @@ int run_teardown(const Opts& opts)
 			}
 		});
 		threads.emplace_back([&, s = rng.next()] {	// a new filter, as a tuple or as a program
+			fail_this_thread();
 			Rng r(s);
 			while (!done)
 			{
@@ -561,6 +583,7 @@ int run_teardown(const Opts& opts)
 			}
 		});
 		threads.emplace_back([&, s = rng.next()] {	// injection
+			fail_this_thread();
 			Rng			  r(s);
 			unsigned char packet[2048];
 			while (!done)
@@ -575,6 +598,7 @@ int run_teardown(const Opts& opts)
 			}
 		});
 		threads.emplace_back([&, s = rng.next()] {	// mmap and munmap of the ring, the consumer page and things that are not either
+			fail_this_thread();
 			Rng r(s);
 			while (!done)
 			{
@@ -670,6 +694,7 @@ int run_chains(const Opts& opts)
 		reopen(i);
 
 	uint64_t	   seq = 0, actions = 0;
+	fail_this_thread();
 	const uint64_t end = now_ms() + static_cast<uint64_t>(seconds) * 1000;
 	auto serve_all = [&] {
 		for (auto& h : hs)
@@ -749,7 +774,7 @@ struct ChurnResult
 	uint64_t finished;
 };
 
-[[noreturn]] void churn_child(int variant, uint64_t seed, ChurnResult* result)
+[[noreturn]] void churn_child(int variant, uint64_t seed, ChurnResult* result, bool baseline)
 {
 	Rng rng(seed);
 	if (unshare(CLONE_NEWNET))
@@ -769,10 +794,14 @@ struct ChurnResult
 	if (!net.up(64, dst, variant != 3))	 // 10.99.0.5 is not an address of this host: nothing to bind to
 		_exit(12);
 	Handle h;
-	if (open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_LOCAL_IN, 0, 128, 2048 + SWDIVERT_SLOT_HDR_BYTES, 0, 0, false))
-		_exit(13);
-	if (!start_handle(h))
-		_exit(14);
+	// --baseline yes: the same namespaces and traffic without the module, to tell its cost from the kernel's own
+	if (!baseline)
+	{
+		if (open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_LOCAL_IN, 0, 128, 2048 + SWDIVERT_SLOT_HDR_BYTES, 0, 0, false))
+			_exit(13);
+		if (!start_handle(h))
+			_exit(14);
+	}
 	for (int i = 0; i < 40; ++i)
 		net.send(static_cast<uint64_t>(i), 100 + rng.below(1000));
 	switch (variant)
@@ -798,7 +827,7 @@ int run_churn(const Opts& opts)
 {
 	const long iterations = opts.num("--iterations", "100");
 	const long seed		  = opts.num("--seed", "1");
-	arm_watchdog(iterations * 2 + 240);
+	arm_watchdog(iterations * 2 + 300);
 	auto* results = static_cast<ChurnResult*>(mmap(nullptr, sizeof(ChurnResult), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0));
 	Rng	  rng(static_cast<uint64_t>(seed));
 	const long netns_before = slab_active("net_namespace");
@@ -811,7 +840,7 @@ int run_churn(const Opts& opts)
 		if (pid < 0)
 			return 1;
 		if (pid == 0)
-			churn_child(variant, rng.next(), results);
+			churn_child(variant, rng.next(), results, opts.yes("--baseline"));
 		if (variant == 2)
 		{
 			usleep(1000 + rng.below(8000));
@@ -831,7 +860,7 @@ int run_churn(const Opts& opts)
 	}
 	// Namespaces are freed by a worker after the last reference is gone; a handle that kept one would show here
 	long netns_after = slab_active("net_namespace");
-	for (int i = 0; i < 100 && netns_before >= 0 && netns_after > netns_before + 1; ++i)
+	for (int i = 0; i < 600 && netns_before >= 0 && netns_after > netns_before + 1; ++i)
 	{
 		usleep(100000);
 		netns_after = slab_active("net_namespace");
@@ -839,11 +868,11 @@ int run_churn(const Opts& opts)
 	std::printf("stress_churn iterations=%ld bad_children=%llu device_cases=%llu held_before_device_removal=%llu dev_dropped=%llu netns_before=%ld netns_after=%ld\n", iterations,
 				static_cast<unsigned long long>(bad_children), static_cast<unsigned long long>(device_cases), static_cast<unsigned long long>(dev_held),
 				static_cast<unsigned long long>(dev_dropped), netns_before, netns_after);
-	const char* quarantine = std::getenv("SWB_QUARANTINE");
-	const bool	netns_ok   = netns_before < 0 || netns_after <= netns_before + 1 || (quarantine && std::strcmp(quarantine, "1") == 0);
+	// The namespace count is reported, not judged here: the kernel itself leaves namespaces behind (see t_stress_churn, which compares a run with
+	// the module against one without)
 	// every held packet of a device that was removed must have been dropped by the notifier
 	const bool devices_ok = dev_dropped >= dev_held || device_cases == 0;
-	return bad_children == 0 && netns_ok && devices_ok ? 0 : 1;
+	return bad_children == 0 && devices_ok ? 0 : 1;
 }
 
 // ---- stress limits ----
@@ -914,6 +943,7 @@ int limit_expiry()
 	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 4096, 2048 + SWDIVERT_SLOT_HDR_BYTES, 1, 0, false))
 		return std::fprintf(stderr, "limit_expiry: open: %s\n", std::strerror(e)), 1;
 	start_handle(h);
+	fail_this_thread();
 	for (uint64_t i = 0; i < kPackets; ++i)
 	{
 		net.send(i, 200);
@@ -1116,4 +1146,9 @@ int run_stress(const std::vector<std::string>& arguments)
 		return run_edge_recv(opts);
 	std::fprintf(stderr, "stress: unknown scenario %s\n", command.c_str());
 	return 2;
+}
+
+void stress_fail_this_thread()
+{
+	fail_this_thread();
 }

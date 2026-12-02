@@ -67,7 +67,8 @@ static int swdiv_open(struct inode *inode, struct file *file)
 
 /*
  * Stops the hook. Held packets are resumed first, while the hook is still registered: they continue after its position in the
- * hook chain, which is found by looking for it, and no new packet can be held once the flush has started.
+ * hook chain, which is found by looking for it, and no new packet can be held once the flush has started. swdiv_hook_stop() then
+ * waits out the callbacks that were already running, so nothing is held or written to the ring after it returns.
  */
 static void swdiv_stop(struct swdiv_handle *handle)
 {
@@ -211,26 +212,28 @@ static long swdiv_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		for_each_possible_cpu(cpu) {
 			const struct swdiv_cpu_stats *cs = per_cpu_ptr(handle->stats, cpu);
 
-			stats.seen += cs->seen;
-			stats.matched += cs->matched;
-			stats.copied += cs->copied;
-			stats.dropped_full += cs->dropped_full;
-			stats.truncated += cs->truncated;
-			stats.wakeups += cs->wakeups;
-			stats.held += cs->held;
-			stats.resumed += cs->resumed;
-			stats.verdict_dropped += cs->verdict_dropped;
-			stats.expired += cs->expired;
-			stats.flushed += cs->flushed;
-			stats.dev_dropped += cs->dev_dropped;
-			stats.resume_lost += cs->resume_lost;
-			stats.pass_unsupported += cs->pass_unsupported;
-			stats.pass_limit += cs->pass_limit;
-			stats.modified += cs->modified;
-			stats.mod_dropped += cs->mod_dropped;
-			stats.ct_detached += cs->ct_detached;
-			stats.injected += cs->injected;
-			stats.inject_failed += cs->inject_failed;
+			/* The counters are written without atomics by the hooks of their CPU: a snapshot that is a few packets old is all this wants */
+
+			stats.seen += data_race(cs->seen);
+			stats.matched += data_race(cs->matched);
+			stats.copied += data_race(cs->copied);
+			stats.dropped_full += data_race(cs->dropped_full);
+			stats.truncated += data_race(cs->truncated);
+			stats.wakeups += data_race(cs->wakeups);
+			stats.held += data_race(cs->held);
+			stats.resumed += data_race(cs->resumed);
+			stats.verdict_dropped += data_race(cs->verdict_dropped);
+			stats.expired += data_race(cs->expired);
+			stats.flushed += data_race(cs->flushed);
+			stats.dev_dropped += data_race(cs->dev_dropped);
+			stats.resume_lost += data_race(cs->resume_lost);
+			stats.pass_unsupported += data_race(cs->pass_unsupported);
+			stats.pass_limit += data_race(cs->pass_limit);
+			stats.modified += data_race(cs->modified);
+			stats.mod_dropped += data_race(cs->mod_dropped);
+			stats.ct_detached += data_race(cs->ct_detached);
+			stats.injected += data_race(cs->injected);
+			stats.inject_failed += data_race(cs->inject_failed);
 		}
 		stats.held_now = atomic_read(&handle->held_count);
 		if (copy_to_user(argp, &stats, sizeof(stats)))

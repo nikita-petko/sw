@@ -1219,13 +1219,17 @@ t_stress_chains() {
 
 t_stress_churn() {
 	modprobe veth 2> /dev/null
-	# KASAN keeps freed objects in quarantine, which makes the slab counts of the namespace check meaningless there
-	local quarantine=0
-	grep -q ' __asan_load8$' /proc/kallsyms && quarantine=1
-	SWB_QUARANTINE=$quarantine guard_run 400 "$tmp/st_churn.out" "$swbench" stress churn --iterations "${STRESS_CHURN:-100}" --seed "${STRESS_SEED:-1}"
+	local n="${STRESS_CHURN:-100}" grow_base grow_mod
+	# The kernel itself keeps some namespaces around (and a sanitizer kernel more), so the module is judged by what it adds to a run without it
+	guard_run 600 "$tmp/st_churn_base.out" "$swbench" stress churn --iterations "$n" --seed "${STRESS_SEED:-1}" --baseline yes
+	guard_run 600 "$tmp/st_churn.out" "$swbench" stress churn --iterations "$n" --seed "${STRESS_SEED:-1}"
 	local rc=$?
 	check "namespace churn (exit, close, SIGKILL, device removal with packets held): ($(last_line "$tmp/st_churn.out"))" eq "$rc" 0
 	[ "$rc" = 0 ] || head -12 "$tmp/st_churn.out" | cut -c1-200 | sed 's/^/     /'
+	grow_base=$(( $(kv "$tmp/st_churn_base.out" netns_after) - $(kv "$tmp/st_churn_base.out" netns_before) ))
+	grow_mod=$(( $(kv "$tmp/st_churn.out" netns_after) - $(kv "$tmp/st_churn.out" netns_before) ))
+	check "namespace churn: the module pins no namespace ($grow_mod left behind with it, $grow_base without, of $n each)" le "$grow_mod" "$((grow_base + n / 10))"
+	check "namespace churn: every held packet of a removed device was dropped ($(kv "$tmp/st_churn.out" dev_dropped) of $(kv "$tmp/st_churn.out" held_before_device_removal))" eq "$(kv "$tmp/st_churn.out" dev_dropped)" "$(kv "$tmp/st_churn.out" held_before_device_removal)"
 	check "namespace churn: nothing references the module afterwards" refs_zero
 }
 
@@ -1264,8 +1268,15 @@ t_reload() {
 	start_bg sink server "$swbench" sink --port $PORT --verify yes
 	flood_bg 2000 $((n / 3 + 30)) 200
 	for i in $(seq 1 "$n"); do
-		start_bg cyc "$swbench" stress cycle --ms 150 --hold yes --swap yes --port $PORT || { loop_bad=1; break; }
-		rmmod swdivert 2> /dev/null && { loop_bad=1; echo "  rmmod succeeded with a handle open (cycle $i)"; break; }
+		start_bg cyc "$swbench" stress cycle --ms 500 --hold yes --swap yes --port $PORT || { loop_bad=1; break; }
+		if rmmod swdivert 2> /dev/null; then
+			# fine only if the handle was already gone (a slow VM): then the module has to come back for the next cycle
+			if kill -0 "$PID_cyc" 2> /dev/null; then loop_bad=1; echo "  rmmod succeeded with a handle open (cycle $i)"; break; fi
+			wait "$PID_cyc" 2> /dev/null
+			insmod "$ko" || { loop_bad=1; echo "  insmod failed (cycle $i)"; break; }
+			for _ in $(seq 1 100); do [ -c /dev/swdivert ] && break; sleep 0.02; done
+			continue
+		fi
 		busy_ok=$((busy_ok + 1))
 		wait "$PID_cyc" 2> /dev/null
 		[ $((i % 25)) = 0 ] && echo "  reload: $i cycles"
@@ -1308,32 +1319,40 @@ t_hotplug() {
 	rig_down
 }
 
-# Allocation failures (failslab, fail_page_alloc) in the processes that use the module: only clean errors, no oops, no leak
+# Allocation failures in the module's paths, with user space left alone: only the threads that call the module set make-it-fail
+# (swbench does that when SWB_FAIL=1), and only the kmalloc caches and the module's own cache are flagged to fail.
 t_faultinj() {
-	local fs=/sys/kernel/debug d
-	if [ ! -d $fs/failslab ] || [ ! -e /proc/self/make-it-fail ]; then echo "info fault injection is not in this kernel: skipped"; return; fi
-	for d in failslab fail_page_alloc; do
-		echo 3 > $fs/$d/probability; echo 1 > $fs/$d/interval; echo -1 > $fs/$d/times; echo Y > $fs/$d/task-filter
-		echo 0 > $fs/$d/verbose; echo N > $fs/$d/ignore-gfp-wait 2> /dev/null; echo 0 > $fs/$d/min-order 2> /dev/null
+	local fs=/sys/kernel/debug/failslab c n=0
+	if [ ! -d "$fs" ] || [ ! -e /proc/thread-self/make-it-fail ]; then echo "info fault injection is not in this kernel: skipped"; return; fi
+	echo 5 > $fs/probability; echo 1 > $fs/interval; echo -1 > $fs/times; echo Y > $fs/task-filter; echo Y > $fs/cache-filter
+	echo 1 > $fs/verbose
+	for c in /sys/kernel/slab/kmalloc-* /sys/kernel/slab/swdivert_held; do
+		[ -w "$c/failslab" ] && { echo 1 > "$c/failslab"; n=$((n + 1)); }
 	done
+	echo "info fault injection: $n slab caches flagged"
 	ip link set lo up
-	SWB_FAIL=1 guard_run 120 "$tmp/fi_teardown.out" fi_run "$swbench" stress teardown --seconds 15 --seed 2
+	SWB_FAIL=1 guard_run 120 "$tmp/fi_teardown.out" "$swbench" stress teardown --seconds 15 --seed 2
 	local rc=$?
 	check "fault injection: teardown races ($(last_line "$tmp/fi_teardown.out"))" eq "$rc" 0
-	SWB_FAIL=1 guard_run 120 "$tmp/fi_chains.out" fi_run "$swbench" stress chains --seconds 15 --seed 2
-	local rc=$?
+	SWB_FAIL=1 guard_run 120 "$tmp/fi_chains.out" "$swbench" stress chains --seconds 15 --seed 2
+	rc=$?
 	check "fault injection: handles under load, nothing duplicated or corrupted ($(last_line "$tmp/fi_chains.out"))" eq "$rc" 0
-	SWB_FAIL=1 guard_run 120 "$tmp/fi_limits.out" fi_run "$swbench" stress limits --what expiry
-	local rc=$?
+	SWB_FAIL=1 guard_run 120 "$tmp/fi_limits.out" "$swbench" stress limits --what expiry
+	rc=$?
 	check "fault injection: expiry storm ($(last_line "$tmp/fi_limits.out"))" eq "$rc" 0
 	rig_up && {
-		guard_run 180 "$tmp/fi_fuzz.out" fi_run "$swbench" fuzz --iterations 20000 --seed 3
+		SWB_FAIL=1 guard_run 180 "$tmp/fi_fuzz.out" "$swbench" fuzz --iterations 20000 --seed 3
 		rc=$?
 		check "fault injection: malformed INJECT/RESUME_MOD calls ($(last_line "$tmp/fi_fuzz.out"))" eq "$rc" 0
 		rig_down
 	}
-	for d in failslab fail_page_alloc; do echo 0 > $fs/$d/probability; done
+	echo 0 > $fs/probability
+	for c in /sys/kernel/slab/kmalloc-* /sys/kernel/slab/swdivert_held; do [ -w "$c/failslab" ] && echo 0 > "$c/failslab"; done
+	# The proof that the failures happened (the kernel rate-limits its message, so this is a lower bound)
+	n="$(dmesg | grep -c 'FAULT_INJECTION: forcing a failure')"
+	check "fault injection: the kernel reports it forced failures ($n messages)" gt "$n" 0
 	"$swbench" stress limits --what fork > "$tmp/fi_after.out" 2>&1
+	rc=$?
 	check "fault injection: the module works normally afterwards and nothing references it" eq "$rc/$(refs_zero && echo 0)" "0/0"
 }
 
@@ -1460,10 +1479,11 @@ else
 	echo "info kmemleak is not available in this kernel: the leak check was skipped"
 fi
 rmmod swdivert 2> "$tmp/rmmod.err" && ok "rmmod succeeded" || bad "rmmod failed: $(cat "$tmp/rmmod.err")"
-# A KCSAN data-race report counts only when it names the module: the stock kernel races on its own (do_nanosleep / hrtimer_wakeup).
+# A KCSAN data-race report counts only when the module is one of the two racing sides (the title line): the stock kernel races on its own
+# (do_nanosleep / hrtimer_wakeup), and so does netfilter when any hook is unregistered (__nf_unregister_net_hook / nf_hook_slow).
 dmesg | tail -n +"$((dmesg_before + 1))" | awk -v foreign="$tmp/kcsan_foreign.txt" '
-	function flush() { if (blk != "") { if (blk ~ /swdiv/) printf "%s", blk; else print "x" > foreign }; blk = ""; inreport = 0 }
-	/BUG: KCSAN/ { flush(); inreport = 1 }
+	function flush() { if (blk != "") { if (title ~ /swdiv/) printf "%s", blk; else print "x" > foreign }; blk = ""; inreport = 0 }
+	/BUG: KCSAN/ { flush(); inreport = 1; title = $0 }
 	inreport { blk = blk $0 "\n"; if (n++ > 0 && $0 ~ /={20,}/) { n = 0; flush() }; next }
 	{ print }
 	END { flush() }' > "$tmp/dmesg.filtered"

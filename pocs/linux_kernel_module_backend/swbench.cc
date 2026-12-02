@@ -61,6 +61,7 @@ int run_backend_image(const std::vector<std::string>& arguments);
 int run_backend_api(const std::vector<std::string>& arguments);
 // stress.cc: Phase 8 stress scenarios
 int run_stress(const std::vector<std::string>& arguments);
+void stress_fail_this_thread();
 
 namespace {
 std::atomic<bool> g_stop{false};
@@ -888,6 +889,7 @@ int run_fuzz(const Args& args)
 	ioctl(fd, SWDIVERT_IOC_SET_FILTER, &tuple);
 	if (ioctl(fd, SWDIVERT_IOC_START) < 0)
 		die("SWDIVERT_IOC_START");
+	stress_fail_this_thread();
 
 	auto packet = [&]() {
 		std::vector<unsigned char> p(static_cast<size_t>(next() % 2200));
