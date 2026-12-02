@@ -130,8 +130,8 @@ namespace {
 	public:
 		~KeyboardState()
 		{
-			for (const int descriptor : descriptors_)
-				close(descriptor);
+			for (const Device& device : devices_)
+				close(device.descriptor);
 		}
 
 		bool held(int code)
@@ -163,6 +163,12 @@ namespace {
 		static constexpr size_t kBitmapBytes = KEY_MAX / 8 + 1;
 		using Bitmap						 = unsigned char[kBitmapBytes];
 
+		struct Device
+		{
+			std::string path;
+			int			descriptor;
+		};
+
 		void open_devices()
 		{
 			DIR* directory = opendir("/dev/input");
@@ -172,8 +178,17 @@ namespace {
 			{
 				if (std::strncmp(entry->d_name, "event", 5) != 0)
 					continue;
-				const std::string path		 = std::string("/dev/input/") + entry->d_name;
-				const int		  descriptor = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+				const std::string path = std::string("/dev/input/") + entry->d_name;
+				bool			  already_open = false;
+				for (const Device& device : devices_)
+					if (device.path == path)
+					{
+						already_open = true;
+						break;
+					}
+				if (already_open)
+					continue;
+				const int descriptor = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 				if (descriptor < 0)
 					continue;
 				Bitmap bits = {};
@@ -183,7 +198,7 @@ namespace {
 					close(descriptor);
 					continue;
 				}
-				descriptors_.push_back(descriptor);
+				devices_.push_back({path, descriptor});
 			}
 			closedir(directory);
 		}
@@ -193,19 +208,31 @@ namespace {
 		void refresh()
 		{
 			const auto now = std::chrono::steady_clock::now();
-			if (descriptors_.empty() && now - last_scan_ > std::chrono::seconds(5))
+			// callers poll several keys per tick, so one snapshot is shared for a few milliseconds
+			if (now - last_snapshot_ >= std::chrono::milliseconds(3))
+			{
+				last_snapshot_ = now;
+				snapshots_.clear();
+				for (size_t index = 0; index < devices_.size();)
+				{
+					snapshots_.emplace_back();
+					if (ioctl(devices_[index].descriptor, EVIOCGKEY(sizeof(Bitmap)), snapshots_.back().data()) < 0)
+					{
+						close(devices_[index].descriptor);
+						devices_.erase(devices_.begin() + index);
+						snapshots_.pop_back();
+						continue;
+					}
+					++index;
+				}
+			}
+			// Periodic scans discover keyboards connected after startup; failed descriptors above are dropped so a
+			// reconnected device at the same path can be reopened.
+			if (now - last_scan_ >= std::chrono::seconds(5))
 			{
 				last_scan_ = now;
 				open_devices();
 			}
-			// callers poll several keys per tick, so one snapshot is shared for a few milliseconds
-			if (now - last_snapshot_ < std::chrono::milliseconds(3))
-				return;
-			last_snapshot_ = now;
-			snapshots_.assign(descriptors_.size(), {});
-			for (size_t index = 0; index < descriptors_.size(); ++index)
-				if (ioctl(descriptors_[index], EVIOCGKEY(sizeof(Bitmap)), snapshots_[index].data()) < 0)
-					snapshots_[index].fill(0);
 		}
 
 		bool any(int input_code) const
@@ -217,7 +244,7 @@ namespace {
 		}
 
 		std::mutex											 mutex_;
-		std::vector<int>									 descriptors_;
+		std::vector<Device>									 devices_;
 		std::vector<std::array<unsigned char, kBitmapBytes>> snapshots_;
 		std::chrono::steady_clock::time_point				 last_scan_		= {};
 		std::chrono::steady_clock::time_point				 last_snapshot_ = {};
