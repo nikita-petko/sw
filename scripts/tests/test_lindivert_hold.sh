@@ -830,7 +830,7 @@ t_backend_image() {
 
 # Loading a module takes CAP_SYS_MODULE, not root: a lagsw with `setcap cap_net_admin,cap_sys_module+ep` loads the module it carries and
 # runs as an ordinary user. Tested with setpriv standing in for file capabilities. The kernel creates /dev/swdivert root-only and the udev
-# rule (lindivert/scripts/package/linux/70-swdivert.rules) gives it to a group a moment later; there is no udev in the VM, so a background loop does
+# rule (scripts/package/linux/70-swdivert.rules) gives it to a group a moment later; there is no udev in the VM, so a background loop does
 # what the rule does (chgrp, chmod 0660) a little after the node appears, which is also the race lagsw has to wait out.
 t_backend_caps() {
 	local user_in_group=(setpriv --reuid=1000 --regid=1500 --clear-groups) user_outside=(setpriv --reuid=1001 --regid=1001 --clear-groups) rc started elapsed

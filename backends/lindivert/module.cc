@@ -133,7 +133,7 @@ namespace {
 				error = std::string("cannot open ") + kDevicePath +
 						": Permission denied. The device node is root-only until a udev rule opens it to a group: install the rule and add "
 						"your user "
-						"to that group (lindivert/scripts/package/linux/setup_lindivert_access.sh install --user <name>; log "
+						"to that group (scripts/package/linux/setup_lindivert_access.sh install --user <name>; log "
 						"in again "
 						"afterwards), or run lagsw as root. Opening it also needs CAP_NET_ADMIN";
 				return Check::denied;
