@@ -5,7 +5,7 @@ covers both ends (see research/packet_backend_comparison.md):
     Windows (elevated shell):  python pocs/run_benchmarks.py
     Linux:                     python3 pocs/run_benchmarks.py        (sudo for the swdivert kernel module rows)
 
-Windows runs pocs/windivert_benchmark/bench.py (WinDivert). Linux runs lindivert/pocs/linux_kernel_module_backend/bench.py
+Windows runs pocs/windivert_benchmark/bench.py (WinDivert). Linux runs pocs/linux_kernel_module_backend/bench.py
 (AF_PACKET, NFQUEUE and, when run as root with swdivert.ko loaded, the kernel module). Both run the same scenarios (baseline,
 sniff, hold0, hold0-batch, hold2ms) over the same sweep, take the same measurements and print the same table, defined in
 pocs/bench_common.py: rates 20000,100000, payloads 64,1200, 5 s per run, 3 runs, median.
@@ -117,7 +117,7 @@ def linux_suite(log, args):
         if not build(log, targets, args.dry_run):
             log.line("build failed")
             return 1
-    script = os.path.join(ROOT, "lindivert", "pocs", "linux_kernel_module_backend", "bench.py")
+    script = os.path.join(ROOT, "pocs", "linux_kernel_module_backend", "bench.py")
     modes = ["afpacket", "nfq"]
     if is_elevated() and module_loaded():
         modes.append("swdiv")

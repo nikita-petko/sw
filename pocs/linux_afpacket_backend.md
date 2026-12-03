@@ -3,7 +3,7 @@
 ## 0. Status
 
 AF_PACKET/TPACKET_V3 is already used as a sniff-only reference by
-[`lindivert/pocs/linux_kernel_module_backend/`](linux_kernel_module_backend.md)'s `swbench` benchmark. This document proposes
+[`pocs/linux_kernel_module_backend/`](linux_kernel_module_backend.md)'s `swbench` benchmark. This document proposes
 the production-facing shape of a passive capture tier; there is not yet an AF_PACKET capture implementation or engine
 routing integration.
 
@@ -156,7 +156,7 @@ The existing harness provides a starting point:
 
 ```sh
 xmake build swbench
-python3 lindivert/pocs/linux_kernel_module_backend/bench.py --modes baseline,afpacket --pps 20000,100000
+python3 pocs/linux_kernel_module_backend/bench.py --modes baseline,afpacket --pps 20000,100000
 ```
 
 The common benchmark sends a paced UDP flow through a gateway namespace and compares baseline delivery with passive

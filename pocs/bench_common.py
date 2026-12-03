@@ -4,7 +4,7 @@
 
 Every backend is run through the same scenarios, with the same traffic, the same measurements and the same report, so that rows
 from different backends and operating systems can be put side by side. A driver (pocs/windivert_benchmark/bench.py,
-lindivert/pocs/linux_kernel_module_backend/bench.py) only decides HOW to start a scenario for its backend; WHAT is run and measured, and how
+pocs/linux_kernel_module_backend/bench.py) only decides HOW to start a scenario for its backend; WHAT is run and measured, and how
 it is summarized and printed, lives here. See research/benchmark_strategy.md for the rationale.
 
 Combine result files of several machines into one report:

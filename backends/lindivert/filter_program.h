@@ -8,7 +8,7 @@
 #include "swdivert_abi.h"
 #include "swdivert_vm.h"
 
-/// Compiles a WinDivert-style filter string into a program for the swdivert filter VM (lindivert/kmod/include/swdivert_abi.h).
+/// Compiles a WinDivert-style filter string into a program for the swdivert filter VM (lindivert/module/include/swdivert_abi.h).
 ///
 /// The lexer, parser and DNF conversion are the ones of the NFQUEUE backend (backends/linux_shared/filter_*.cc), so both backends accept
 /// exactly the same filters and read them the same way; this file only turns each DNF clause (a `linux_shared::CompiledRule` of typed

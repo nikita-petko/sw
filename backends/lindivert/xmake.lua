@@ -2,7 +2,7 @@
 -- It needs no libraries: the module is driven through ioctl and an mmap'd ring.
 -- Select it with `xmake f --linux_backend=kmod`; the default is the NFQUEUE backend.
 --
--- The module (lindivert/kmod/swdivert) is built with the executable against the configured kernel (--kmod_kdir, else the running kernel's headers),
+-- The module (lindivert/module/swdivert) is built with the executable against the configured kernel (--kmod_kdir, else the running kernel's headers),
 -- stripped, signed when --kmod_sign_key and --kmod_sign_cert are given, and embedded in the executable, which loads it from memory at startup
 -- when the system does not have it (backends/lindivert/module.cc, section 9.3 and Phase 7 of the PoC document). A module is built for one kernel:
 -- to run on others as well, build the module against them (xmake f --kmod_kdir=<tree>; xmake build swdivert) and embed those files too:
@@ -36,11 +36,11 @@ rule("backend.kmod")
             raise("the kmod backend is only available on Linux")
         end
         target:add("files", path.join(scriptdir, "backend.cc"), path.join(scriptdir, "module.cc"), path.join(scriptdir, "filter_program.cc"))
-        target:add("includedirs", scriptdir, path.join(scriptdir, "..", "..", "lindivert", "kmod", "include"))
+        target:add("includedirs", scriptdir, path.join(scriptdir, "..", "..", "lindivert", "module", "include"))
         target:add("defines", "LAGSW_BACKEND_KMOD")
         target:add("files", path.join(scriptdir, "embedded.cc"))
 
-        local embed = import("embed", {rootdir = path.join(scriptdir, "..", "..", "lindivert", "kmod", "modules")})
+        local embed = import("embed", {rootdir = path.join(scriptdir, "modules")})
         local build_here, extras = embed.plan()
         if build_here or #extras > 0 then
             local gendir = path.join(target:autogendir(), "lagsw_kmod")
@@ -53,7 +53,7 @@ rule("backend.kmod")
     before_build(function (target)
         local plan = target:data("kmod_embed")
         if plan then
-            import("embed", {rootdir = path.join(scriptdir, "..", "..", "lindivert", "kmod", "modules")}).generate(target, plan.gendir, plan.build_here, plan.extras)
+            import("embed", {rootdir = path.join(scriptdir, "modules")}).generate(target, plan.gendir, plan.build_here, plan.extras)
         end
     end)
 rule_end()

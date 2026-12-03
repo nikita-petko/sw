@@ -395,7 +395,7 @@ and caveats in [`pocs/linux_kernel_module_backend.md`](pocs/linux_kernel_module_
 filter program, copies them into a ring shared with `lagsw` and holds the originals until the engine sends or drops them,
 so a held packet costs no netlink round trip. The filter language, the engine and the profiles are the same as with NFQUEUE. It is
 chosen when `lagsw` is built. **Status:** the module's interface (`/dev/swdivert`, ABI version 1) is declared stable and
-is frozen under written rules (`lindivert/kmod/include/swdivert_abi.h`); the implementation has not been hardened yet (sanitizer and lockdep
+is frozen under written rules (`lindivert/module/include/swdivert_abi.h`); the implementation has not been hardened yet (sanitizer and lockdep
 runs, a security review and a kernel matrix are still to do), so NFQUEUE stays the default backend.
 
 ```sh
@@ -444,8 +444,8 @@ shaping tier (profiles run through the channel as usual); no nftables table is c
 per hook. The module is GPL and host-wide.
 
 Its tests run in a throw-away VM that boots the host's kernel, without root (`/dev/kvm` and QEMU needed):
-`lindivert/scripts/tests/test_kmod_hold_vm.sh` (module, backend contract and the module loader) and
-`lindivert/scripts/tests/test_kmod_localhost_vm.sh --embedded` (the real `lagsw` binary, loading its own module, against the localhost feature profile).
+`scripts/tests/test_kmod_hold_vm.sh` (module, backend contract and the module loader) and
+`scripts/tests/test_kmod_localhost_vm.sh --embedded` (the real `lagsw` binary, loading its own module, against the localhost feature profile).
 
 ### Testing
 

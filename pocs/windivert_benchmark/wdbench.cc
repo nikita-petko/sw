@@ -1,4 +1,4 @@
-// WinDivert counterpart of lindivert/pocs/linux_kernel_module_backend/swbench.cc: a paced UDP sender, a latency-recording sink and a
+// WinDivert counterpart of pocs/linux_kernel_module_backend/swbench.cc: a paced UDP sender, a latency-recording sink and a
 // divert-and-resume "hold" reader that gives every captured packet a verdict D ms after it was captured, as the engine does.
 // Run the same traffic with and without the hold reader to tell the cost of the driver and of the user-space interface apart.
 // Results are printed as one `key=value` line per role, parsed by bench.py.
