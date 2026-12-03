@@ -1,6 +1,6 @@
 -- Linux packet backend on the lindivert kernel module (see pocs/linux_kernel_module_backend.md). Apply to a target with add_rules("backend.lindivert").
 -- It needs no libraries: the module is driven through ioctl and an mmap'd ring.
--- Select it with `xmake f --linux_backend=lindivert`; the default is the NFQUEUE backend.
+-- Select it with `xmake f --linux_backend=lindivert`; this is the default Linux backend.
 --
 -- The module (lindivert/module/lindivert) is built with the executable against the configured kernel (--lindivert_kdir, else the running kernel's headers),
 -- stripped, signed when --lindivert_sign_key and --lindivert_sign_cert are given, and embedded in the executable, which loads it from memory at startup
@@ -12,10 +12,10 @@
 local scriptdir = os.scriptdir()
 
 option("linux_backend")
-    set_default("nfqueue")
+    set_default("lindivert")
     set_showmenu(true)
     set_values("nfqueue", "lindivert")
-    set_description("Packet backend of Linux builds: nfqueue (nftables + NFQUEUE, the default) or lindivert (the lindivert kernel module)")
+    set_description("Packet backend of Linux builds: lindivert (default) or nfqueue (nftables + NFQUEUE)")
 option_end()
 
 option("linux_lindivert_embed")

@@ -348,8 +348,9 @@ may fight over the interface and its address), and it does not persist across re
 
 ### Kernel shaping (eBPF)
 
-By default every delayed packet makes a round trip through user space (NFQUEUE) and is held in the kernel while it waits.
-For behaviours that only need a release time or a drop, lagsw can instead stamp the packet in an eBPF program on the egress
+Unless the eBPF tier handles it, a delayed packet goes through the selected user-space backend (Lindivert by default, NFQUEUE
+when explicitly selected) and is held in the kernel while it waits. For behaviours that only need a release time or a drop,
+lagsw can instead stamp the packet in an eBPF program on the egress
 of chosen interfaces and let the `fq` qdisc send it at that time, so the packet never reaches user space, there is no queue
 length to overflow, and the delay is exact. It is off until you name interfaces:
 
@@ -360,7 +361,7 @@ features:
     interfaces: [lan0, wan0]   # the gateway's LAN and WAN devices; both directions of forwarded traffic are covered
 ```
 
-What runs in the kernel (everything else keeps using NFQUEUE, and `auto` logs the reason for each fallback at debug level):
+What runs in the kernel (everything else keeps using the selected packet backend, and `auto` logs the reason for each fallback at debug level):
 
 | Feature | Kernel shaping when |
 |---|---|
@@ -369,7 +370,8 @@ What runs in the kernel (everything else keeps using NFQUEUE, and `auto` logs th
 
 Only egress traffic is shaped, so local inbound delays, sniffing, discovery, PCAP and every verb that decides per packet in
 user space (`hold_and_send`, `hold_until_deactivation`, `ratio`, `drop_and_send`, `drop_until_toggle`, `packet_group_send`,
-region enforcement) stay on NFQUEUE. A kernel profile and an NFQUEUE profile can be active together; their delays add up.
+region enforcement) stay on the selected packet backend. A kernel profile and a user-space-backed profile can be active together;
+their delays add up.
 `tier: bpf` refuses instead of falling back.
 
 Requirements and behaviour:
@@ -394,12 +396,13 @@ A third Linux backend replaces nftables + NFQUEUE with an out-of-tree kernel mod
 and caveats in [`pocs/linux_kernel_module_backend.md`](pocs/linux_kernel_module_backend.md)). The module matches packets with a
 filter program, copies them into a ring shared with `lagsw` and holds the originals until the engine sends or drops them,
 so a held packet costs no netlink round trip. The filter language, the engine and the profiles are the same as with NFQUEUE. It is
-chosen when `lagsw` is built. **Status:** the module's interface (`/dev/lindivert`, ABI version 1) is declared stable and
-is frozen under written rules (`lindivert/module/include/lindivert_abi.h`); the implementation has not been hardened yet (sanitizer and lockdep
-runs, a security review and a kernel matrix are still to do), so NFQUEUE stays the default backend.
+chosen when `lagsw` is built. **Status:** Lindivert is now the default Linux backend; NFQUEUE remains available as an explicit
+alternative. The module's interface (`/dev/lindivert`, ABI version 1) is stable and frozen under written rules
+(`lindivert/module/include/lindivert_abi.h`). Core behavior has extensive VM, fuzz and bare-metal coverage; additional Phase 8
+assurance work (KASAN/KCSAN/lockdep runs, a broader kernel matrix and an independent security review) remains planned.
 
 ```sh
-xmake f -m release --linux_backend=lindivert       # the default is nfqueue
+xmake f -m release --linux_backend=lindivert       # Lindivert is the default; nfqueue is the alternative
 xmake build lagsw                             # also builds the module: needs the kernel headers of the running kernel
 sudo ./build/linux/x86_64/release/lagsw --config profiles/localhost.test.sw.yml
 ```
@@ -1065,8 +1068,9 @@ For the complete feature and packet-mode inventory, see the [PoC index](pocs/REA
 - **In progress — Linux eBPF/EDT backend:** netlink setup, batched NFQUEUE verdicts and the egress shaping tier are
   implemented; local-inbound shaping, sniffing/pcap and broader kernel validation remain. See
   [`pocs/linux_ebpf_netlink_backend.md`](pocs/linux_ebpf_netlink_backend.md).
-- **In progress — Linux kernel-module backend:** Phases 1–7 are implemented and the ABI is stable; Phase 8 hardening
-  is deferred. See [`pocs/linux_kernel_module_backend.md`](pocs/linux_kernel_module_backend.md).
+- **In progress — Linux kernel-module backend:** Phases 1–7 and the public library contract are complete; Lindivert is
+  the default backend. Additional Phase 8 assurance work remains. See
+  [`pocs/linux_kernel_module_backend.md`](pocs/linux_kernel_module_backend.md).
 - **Proposed — Linux AF_PACKET passive capture:** production capture and engine integration have not started; this
   document defines the design. See [`pocs/linux_afpacket_backend.md`](pocs/linux_afpacket_backend.md).
 - **Proposed — Linux tc/netem latency backend:** design only; the Phase 1 network-namespace harness has not yet been
