@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "filter_program.h"
+#include "lindivert.h"
 #include "log.h"
 #include "module.h"
 #include "packet_backend.h"
@@ -317,7 +318,7 @@ namespace {
 					  static_cast<unsigned long long>(late_.load()));
 		}
 
-		bool	 read_stats(swdiv_stats& stats) const { return fd_ >= 0 && ::ioctl(fd_, LINDIVERT_IOC_STATS, &stats) == 0; }
+		bool	 read_stats(lindivert_stats& stats) const { return fd_ >= 0 && lindivert_get_stats(fd_, &stats) == 0; }
 		uint64_t late() const { return late_.load(); }
 		uint64_t passed_through() const { return passed_through_.load(); }
 
@@ -508,7 +509,7 @@ std::string monitor_status(uint64_t /*interval_ms*/, uint32_t backlog_threshold)
 		std::lock_guard<std::mutex> lock(channels_mutex);
 		for (const LindivertChannel* channel : channels)
 		{
-			swdiv_stats stats = {};
+			lindivert_stats stats = {};
 			if (!channel->read_stats(stats))
 				continue;
 			++handles;
