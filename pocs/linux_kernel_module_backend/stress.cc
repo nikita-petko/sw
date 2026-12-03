@@ -155,11 +155,11 @@ struct Handle
 	int			   fd		   = -1;
 	unsigned char* data		   = nullptr;
 	size_t		   data_bytes  = 0;
-	swdiv_cons*	   cons		   = nullptr;
+	lindivert_cons*	   cons		   = nullptr;
 	uint64_t	   cons_offset = 0;
-	swdiv_ring_view view{};
+	lindivert_ring_view view{};
 	unsigned		flags = 0;
-	bool			hold() const { return (flags & SWDIV_OPEN_HOLD) != 0; }
+	bool			hold() const { return (flags & LINDIVERT_OPEN_HOLD) != 0; }
 };
 
 // 0, or the errno that stopped it
@@ -170,7 +170,7 @@ int open_handle(Handle& h, unsigned flags, int priority, unsigned slots, unsigne
 	const int fd = open(kDev, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
 		return errno;
-	swdiv_open_args args = {};
+	lindivert_open_args args = {};
 	args.slots			 = slots;
 	args.slot_bytes		 = slot_bytes;
 	args.flags			 = flags;
@@ -200,10 +200,10 @@ int open_handle(Handle& h, unsigned flags, int priority, unsigned slots, unsigne
 			return e;
 		}
 		h.data = static_cast<unsigned char*>(d);
-		h.cons = static_cast<swdiv_cons*>(c);
-		swdiv_ring_view_init(&h.view, d, args.hdr_bytes, h.cons);
+		h.cons = static_cast<lindivert_cons*>(c);
+		lindivert_ring_view_init(&h.view, d, args.hdr_bytes, h.cons);
 	}
-	swdiv_tuple tuple = {};
+	lindivert_tuple tuple = {};
 	tuple.proto		  = IPPROTO_UDP;
 	tuple.dport		  = htons(g_port);
 	ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple);
@@ -227,27 +227,27 @@ unsigned serve(Handle& h, Rng& rng, unsigned drop_pct)
 {
 	if (h.fd < 0 || !h.data)
 		return 0;
-	const uint32_t n = std::min<uint32_t>(swdiv_ring_avail(&h.view), h.view.hdr->slots);
+	const uint32_t n = std::min<uint32_t>(lindivert_ring_avail(&h.view), h.view.hdr->slots);
 	if (!n)
 		return 0;
-	std::vector<swdiv_verdict> verdicts;
+	std::vector<lindivert_verdict> verdicts;
 	for (uint32_t i = 0; i < n; ++i)
 	{
-		const swdiv_slot_hdr* slot = swdiv_ring_slot(&h.view, i);
-		if (h.hold() && (slot->flags & SWDIV_SLOT_F_HELD) && slot->id)
+		const lindivert_slot_hdr* slot = lindivert_ring_slot(&h.view, i);
+		if (h.hold() && (slot->flags & LINDIVERT_SLOT_F_HELD) && slot->id)
 		{
-			swdiv_verdict v = {};
+			lindivert_verdict v = {};
 			v.id			= slot->id;
-			v.verdict		= rng.below(100) < drop_pct ? SWDIV_V_DROP : SWDIV_V_RESUME;
+			v.verdict		= rng.below(100) < drop_pct ? LINDIVERT_V_DROP : LINDIVERT_V_RESUME;
 			verdicts.push_back(v);
 		}
 	}
-	swdiv_ring_release(&h.view, n);
+	lindivert_ring_release(&h.view, n);
 	size_t offset = 0;
 	while (offset < verdicts.size())
 	{
-		const size_t	   count = std::min<size_t>(SWDIV_MAX_VERDICTS, verdicts.size() - offset);
-		swdiv_verdict_args args	 = {};
+		const size_t	   count = std::min<size_t>(LINDIVERT_MAX_VERDICTS, verdicts.size() - offset);
+		lindivert_verdict_args args	 = {};
 		args.items				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(verdicts.data() + offset));
 		args.count				 = static_cast<__u32>(count);
 		ioctl(h.fd, LINDIVERT_IOC_VERDICT, &args);
@@ -261,9 +261,9 @@ bool start_handle(Handle& h)
 	return ioctl(h.fd, LINDIVERT_IOC_START) == 0;
 }
 
-swdiv_stats stats_of(const Handle& h)
+lindivert_abi_stats stats_of(const Handle& h)
 {
-	swdiv_stats stats = {};
+	lindivert_abi_stats stats = {};
 	ioctl(h.fd, LINDIVERT_IOC_STATS, &stats);
 	return stats;
 }
@@ -407,9 +407,9 @@ unsigned random_layers(Rng& rng)
 {
 	switch (rng.below(3))
 	{
-		case 0: return SWDIV_OPEN_LOCAL_OUT;
-		case 1: return SWDIV_OPEN_LOCAL_IN;
-		default: return SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_LOCAL_IN;
+		case 0: return LINDIVERT_OPEN_LOCAL_OUT;
+		case 1: return LINDIVERT_OPEN_LOCAL_IN;
+		default: return LINDIVERT_OPEN_LOCAL_OUT | LINDIVERT_OPEN_LOCAL_IN;
 	}
 }
 
@@ -488,7 +488,7 @@ int run_teardown(const Opts& opts)
 	{
 		Rng		 rng(static_cast<uint64_t>(seed) * 7919 + rounds);
 		Handle	 h;
-		const unsigned flags = (rng.below(3) ? SWDIV_OPEN_HOLD : 0u) | random_layers(rng);
+		const unsigned flags = (rng.below(3) ? LINDIVERT_OPEN_HOLD : 0u) | random_layers(rng);
 		if (open_handle(h, flags, static_cast<int>(rng.below(7)) * 100 - 300, 256, 2048 + LINDIVERT_SLOT_HDR_BYTES, rng.below(2) ? 20 : 0, rng.below(2) ? 64 : 0))
 		{
 			++open_failed;
@@ -534,13 +534,13 @@ int run_teardown(const Opts& opts)
 			std::vector<unsigned char>	bytes(4000);
 			while (!done)
 			{
-				swdiv_verdict items[8] = {};
+				lindivert_verdict items[8] = {};
 				const unsigned count   = 1 + r.below(8);
 				for (unsigned i = 0; i < count; ++i)
 				{
 					items[i].id		  = 1 + r.below(2048);
 					items[i].verdict  = r.below(5);
-					if (items[i].verdict == SWDIV_V_RESUME_MOD || r.below(8) == 0)
+					if (items[i].verdict == LINDIVERT_V_RESUME_MOD || r.below(8) == 0)
 					{
 						for (auto& b : bytes)
 							b = static_cast<unsigned char>(r.next());
@@ -550,7 +550,7 @@ int run_teardown(const Opts& opts)
 						items[i].flags = r.below(4);
 					}
 				}
-				swdiv_verdict_args args = {};
+				lindivert_verdict_args args = {};
 				args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
 				args.count				= count;
 				note(ioctl(fd, LINDIVERT_IOC_VERDICT, &args));
@@ -574,7 +574,7 @@ int run_teardown(const Opts& opts)
 					note(lindivertf::install_program(fd, programs[r.below(static_cast<uint32_t>(programs.size()))]));
 				else
 				{
-					swdiv_tuple t = {};
+					lindivert_tuple t = {};
 					t.proto		  = r.below(3) ? IPPROTO_UDP : 0;
 					t.dport		  = r.below(3) ? htons(g_port) : 0;
 					note(ioctl(fd, LINDIVERT_IOC_SET_FILTER, &t));
@@ -588,10 +588,10 @@ int run_teardown(const Opts& opts)
 			unsigned char packet[2048];
 			while (!done)
 			{
-				swdiv_inject_args args = {};
+				lindivert_inject_args args = {};
 				args.data			   = static_cast<__u64>(reinterpret_cast<uintptr_t>(packet));
 				args.len			   = static_cast<__u32>(build_udp_packet(packet, 12 + r.below(400)));
-				args.flags			   = SWDIV_CALC_IP | SWDIV_CALC_L4;
+				args.flags			   = LINDIVERT_CALC_IP | LINDIVERT_CALC_L4;
 				args.ifindex		   = lo;
 				note(ioctl(fd, LINDIVERT_IOC_INJECT, &args));
 				usleep(r.below(600));
@@ -629,7 +629,7 @@ int run_teardown(const Opts& opts)
 			{
 				pollfd p = {fd, POLLIN, 0};
 				poll(&p, 1, 1);
-				swdiv_stats stats;
+				lindivert_abi_stats stats;
 				note(ioctl(fd, LINDIVERT_IOC_STATS, &stats));
 			}
 		});
@@ -652,7 +652,7 @@ int run_teardown(const Opts& opts)
 	// What is left behind must still work
 	Handle h;
 	Rng	   rng(1);
-	const int rc = open_handle(h, SWDIV_OPEN_LOCAL_OUT, 0, 64, 2048 + LINDIVERT_SLOT_HDR_BYTES);
+	const int rc = open_handle(h, LINDIVERT_OPEN_LOCAL_OUT, 0, 64, 2048 + LINDIVERT_SLOT_HDR_BYTES);
 	const bool still_works = rc == 0 && start_handle(h);
 	close_handle(h);
 	std::printf("stress_teardown rounds=%llu open_failed=%llu ioctl_ok=%llu ioctl_failed=%llu still_works=%d\n",
@@ -684,7 +684,7 @@ int run_chains(const Opts& opts)
 	static const int			priorities[] = {0, 0, 50, 50, -50, 100, 0};
 	auto reopen = [&](size_t i) {
 		close_handle(hs[i]);
-		const unsigned flags = pool ? (SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_LOCAL_IN) : ((rng.below(4) ? SWDIV_OPEN_HOLD : 0u) | random_layers(rng));
+		const unsigned flags = pool ? (LINDIVERT_OPEN_HOLD | LINDIVERT_OPEN_LOCAL_OUT | LINDIVERT_OPEN_LOCAL_IN) : ((rng.below(4) ? LINDIVERT_OPEN_HOLD : 0u) | random_layers(rng));
 		const int	   prio	 = pool ? 0 : priorities[rng.below(7)];
 		started[i]			 = false;
 		if (open_handle(hs[i], flags, prio, 512, 2048 + LINDIVERT_SLOT_HDR_BYTES) == 0)
@@ -797,7 +797,7 @@ struct ChurnResult
 	// --baseline yes: the same namespaces and traffic without the module, to tell its cost from the kernel's own
 	if (!baseline)
 	{
-		if (open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_LOCAL_IN, 0, 128, 2048 + LINDIVERT_SLOT_HDR_BYTES, 0, 0, false))
+		if (open_handle(h, LINDIVERT_OPEN_HOLD | LINDIVERT_OPEN_LOCAL_OUT | LINDIVERT_OPEN_LOCAL_IN, 0, 128, 2048 + LINDIVERT_SLOT_HDR_BYTES, 0, 0, false))
 			_exit(13);
 		if (!start_handle(h))
 			_exit(14);
@@ -815,7 +815,7 @@ struct ChurnResult
 			if (std::system("ip link del v0") != 0)
 				_exit(15);
 			usleep(30000);
-			const swdiv_stats stats = stats_of(h);
+			const lindivert_abi_stats stats = stats_of(h);
 			result->dev_dropped		= stats.dev_dropped;
 			result->held			= stats.held;
 			result->finished		= 1;
@@ -909,12 +909,12 @@ int limit_held()
 	if (!net.up(kPackets))
 		return std::fprintf(stderr, "limit_held: sockets: %s\n", std::strerror(errno)), 1;
 	Handle h;
-	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 65536, 2048 + LINDIVERT_SLOT_HDR_BYTES, 120000, SWDIV_MAX_HELD))
+	if (const int e = open_handle(h, LINDIVERT_OPEN_HOLD | LINDIVERT_OPEN_LOCAL_OUT, 0, 65536, 2048 + LINDIVERT_SLOT_HDR_BYTES, 120000, LINDIVERT_MAX_HELD))
 		return std::fprintf(stderr, "limit_held: open: %s\n", std::strerror(e)), 1;
 	start_handle(h);
 	for (uint64_t i = 0; i < kPackets; ++i)
 		net.send(i, 1200);
-	const swdiv_stats at_peak = stats_of(h);
+	const lindivert_abi_stats at_peak = stats_of(h);
 	close_handle(h);
 	for (int i = 0; i < 300; ++i)
 	{
@@ -929,7 +929,7 @@ int limit_held()
 				static_cast<unsigned long long>(at_peak.pass_limit), static_cast<unsigned long long>(at_peak.dropped_full),
 				static_cast<unsigned long long>(v.received_once), static_cast<unsigned long long>(v.missing), static_cast<unsigned long long>(v.duplicates));
 	// all of them held (70000 > the limit): the limit is what stops it, the rest passes unheld and still arrives
-	return at_peak.held_now <= SWDIV_MAX_HELD && at_peak.held_now + at_peak.expired >= SWDIV_MAX_HELD && v.duplicates == 0 && net.corrupt == 0 && (v.missing == 0 || g_inject_failures) ? 0 : 1;
+	return at_peak.held_now <= LINDIVERT_MAX_HELD && at_peak.held_now + at_peak.expired >= LINDIVERT_MAX_HELD && v.duplicates == 0 && net.corrupt == 0 && (v.missing == 0 || g_inject_failures) ? 0 : 1;
 }
 
 int limit_expiry()
@@ -940,7 +940,7 @@ int limit_expiry()
 	if (!net.up(kPackets))
 		return std::fprintf(stderr, "limit_expiry: sockets: %s\n", std::strerror(errno)), 1;
 	Handle h;
-	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 4096, 2048 + LINDIVERT_SLOT_HDR_BYTES, 1, 0, false))
+	if (const int e = open_handle(h, LINDIVERT_OPEN_HOLD | LINDIVERT_OPEN_LOCAL_OUT, 0, 4096, 2048 + LINDIVERT_SLOT_HDR_BYTES, 1, 0, false))
 		return std::fprintf(stderr, "limit_expiry: open: %s\n", std::strerror(e)), 1;
 	start_handle(h);
 	fail_this_thread();
@@ -955,7 +955,7 @@ int limit_expiry()
 		net.drain();
 		usleep(10000);
 	}
-	const swdiv_stats  s = stats_of(h);
+	const lindivert_abi_stats  s = stats_of(h);
 	const Udp::Verdict v = net.tally();
 	close_handle(h);
 	std::printf("limit_expiry sent=%llu held=%llu expired=%llu flushed=%llu received_once=%llu missing=%llu duplicates=%llu\n", static_cast<unsigned long long>(v.sent),
@@ -971,7 +971,7 @@ int limit_fork()
 	if (!net.up(64))
 		return std::fprintf(stderr, "limit_fork: sockets: %s\n", std::strerror(errno)), 1;
 	Handle h;
-	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 64, 2048 + LINDIVERT_SLOT_HDR_BYTES, 60000, 0, false))
+	if (const int e = open_handle(h, LINDIVERT_OPEN_HOLD | LINDIVERT_OPEN_LOCAL_OUT, 0, 64, 2048 + LINDIVERT_SLOT_HDR_BYTES, 60000, 0, false))
 		return std::fprintf(stderr, "limit_fork: open: %s\n", std::strerror(e)), 1;
 	start_handle(h);
 	for (int i = 0; i < 10; ++i)
@@ -980,7 +980,7 @@ int limit_fork()
 	if (pid == 0)
 	{
 		// The child owns the same open file: it can still use it
-		swdiv_stats s = {};
+		lindivert_abi_stats s = {};
 		const int	rc = ioctl(h.fd, LINDIVERT_IOC_STATS, &s);
 		usleep(400000);
 		_exit(rc == 0 && s.held_now == 10 ? 0 : 1);
@@ -1026,7 +1026,7 @@ int run_cycle(const Opts& opts)
 	const long milliseconds = opts.num("--ms", "100");
 	const bool hold		   = opts.yes("--hold");
 	Handle	   h;
-	if (open_handle(h, (hold ? SWDIV_OPEN_HOLD : 0u) | SWDIV_OPEN_FORWARD, 0, 1024, 2048 + LINDIVERT_SLOT_HDR_BYTES))
+	if (open_handle(h, (hold ? LINDIVERT_OPEN_HOLD : 0u) | LINDIVERT_OPEN_FORWARD, 0, 1024, 2048 + LINDIVERT_SLOT_HDR_BYTES))
 	{
 		std::fprintf(stderr, "stress cycle: cannot open a handle: %s\n", std::strerror(errno));
 		return 1;

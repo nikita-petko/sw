@@ -89,7 +89,7 @@ Cloudflare's explanations.
 |---|---|---|---|---|
 | WinDivert | `backends/windivert` | Windows | WinDivert 2.2.2 driver, network and forward layers, one receive thread per layer, user-space scheduling | `pocs/windivert_benchmark` (`wdbench`, `bench.py`) |
 | NFQUEUE | `backends/nfqueue` | Linux | nftables rules (in-process netlink) queue packets to `libnetfilter_queue`; verdict per packet | `pocs/linux_kernel_module_backend` (`swbench`, `bench.py`, modes `nfq`, `nfq-hold`) |
-| lindivert (lindivert) | `backends/lindivert`, `lindivert/` | Linux, out of tree | kernel module with a shared ring, steal-and-resume verdicts, in-kernel checksums | same (`swdiv`, `swdiv-hold`, `backend` modes) |
+| lindivert (lindivert) | `backends/lindivert`, `lindivert/` | Linux, out of tree | kernel module with a shared ring, steal-and-resume verdicts, in-kernel checksums | same (`lindivert`, `lindivert-hold`, `backend` modes) |
 | AF_PACKET | [PoC](../pocs/linux_afpacket_backend.md); no production backend yet | Linux | TPACKET_V3 passive copy alongside NFQUEUE/eBPF/lindivert; original remains with the active backend | `swbench` mode `afpacket`; sniff-only reference and preferred simple capture path where its interface-level view suffices |
 | stub | `backends/stub` | any | no packet access | not applicable |
 | tc/netem | `pocs/linux_tc_netem_backend.md` | Linux | kernel delays, no user-space hop | proposal only, nothing built or run |
@@ -156,13 +156,13 @@ python pocs\windivert_benchmark\bench.py --json build\benchmarks\windows.json
 
 `swbench` (flood, sink, sniff and hold modes) driven by `bench.py` in throw-away user and network namespaces
 (client, gateway, server over `veth`). Same payload layout as `wdbench` (timestamp, then sequence number). Defaults are the
-common ones (`--pps 20000,100000`, `--sizes 64,1200`, `--seconds 5`, `--runs 3`). `swdiv` needs the module loaded and real root.
+common ones (`--pps 20000,100000`, `--sizes 64,1200`, `--seconds 5`, `--runs 3`). `lindivert` needs the module loaded and real root.
 
 ```
 xmake build swbench lindivert
 python3 pocs/linux_kernel_module_backend/bench.py --check
 python3 pocs/linux_kernel_module_backend/bench.py --modes afpacket,nfq --pps 20000,100000
-sudo python3 pocs/linux_kernel_module_backend/bench.py --pps 20000,100000      # includes swdiv
+sudo python3 pocs/linux_kernel_module_backend/bench.py --pps 20000,100000      # includes lindivert
 ```
 
 ### Reading driver vs. interface
@@ -318,7 +318,7 @@ remains a hypothesis to test with controlled trials.
 
   ```
   python3 pocs/linux_kernel_module_backend/bench.py --modes baseline,nfq,afpacket --pps 20000 --sizes 64 --seconds 5 --runs 3
-  sudo python3 pocs/linux_kernel_module_backend/bench.py --modes swdiv --pps 20000 --sizes 64 --seconds 5 --runs 3
+  sudo python3 pocs/linux_kernel_module_backend/bench.py --modes lindivert --pps 20000 --sizes 64 --seconds 5 --runs 3
   ```
 - TODO: record reordering and loss for the Linux hold modes (the `swbench` sink already counts reordering; make
   `bench.py` print it) so the backend finding can be tested.

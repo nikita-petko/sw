@@ -8,7 +8,7 @@
 #include <memory>
 
 static unsigned long long g_steps = 0;
-#define SWDIV_VM_STEP() (++g_steps)
+#define LINDIVERT_VM_STEP() (++g_steps)
 
 #include "support.h"
 
@@ -42,29 +42,29 @@ Exact<uint8_t> exact_bytes(const Bytes& bytes)
 
 uint32_t pick_src(Rng& rng)
 {
-	static const uint16_t valid[] = {SWDIV_SRC_IP_PROTO,
-									 SWDIV_SRC_IP_SRC,
-									 SWDIV_SRC_IP_DST,
-									 SWDIV_SRC_IP_TTL,
-									 SWDIV_SRC_IP_TOTLEN,
-									 SWDIV_SRC_IP_FRAG,
-									 SWDIV_SRC_RAW_BYTE,
-									 SWDIV_SRC_TCP_SPORT,
-									 SWDIV_SRC_TCP_DPORT,
-									 SWDIV_SRC_UDP_SPORT,
-									 SWDIV_SRC_UDP_DPORT,
-									 SWDIV_SRC_TCP_FLAGS,
-									 SWDIV_SRC_TCP_PAYLOAD_BYTE,
-									 SWDIV_SRC_UDP_PAYLOAD_BYTE,
-									 SWDIV_SRC_TCP_PAYLOAD_LEN,
-									 SWDIV_SRC_UDP_PAYLOAD_LEN,
-									 SWDIV_SRC_IN_IFINDEX,
-									 SWDIV_SRC_OUT_IFINDEX,
-									 SWDIV_SRC_MARK,
-									 SWDIV_SRC_OUTBOUND,
-									 SWDIV_SRC_LOOPBACK,
-									 SWDIV_SRC_PKT_LEN,
-									 SWDIV_SRC_HOOK};
+	static const uint16_t valid[] = {LINDIVERT_SRC_IP_PROTO,
+									 LINDIVERT_SRC_IP_SRC,
+									 LINDIVERT_SRC_IP_DST,
+									 LINDIVERT_SRC_IP_TTL,
+									 LINDIVERT_SRC_IP_TOTLEN,
+									 LINDIVERT_SRC_IP_FRAG,
+									 LINDIVERT_SRC_RAW_BYTE,
+									 LINDIVERT_SRC_TCP_SPORT,
+									 LINDIVERT_SRC_TCP_DPORT,
+									 LINDIVERT_SRC_UDP_SPORT,
+									 LINDIVERT_SRC_UDP_DPORT,
+									 LINDIVERT_SRC_TCP_FLAGS,
+									 LINDIVERT_SRC_TCP_PAYLOAD_BYTE,
+									 LINDIVERT_SRC_UDP_PAYLOAD_BYTE,
+									 LINDIVERT_SRC_TCP_PAYLOAD_LEN,
+									 LINDIVERT_SRC_UDP_PAYLOAD_LEN,
+									 LINDIVERT_SRC_IN_IFINDEX,
+									 LINDIVERT_SRC_OUT_IFINDEX,
+									 LINDIVERT_SRC_MARK,
+									 LINDIVERT_SRC_OUTBOUND,
+									 LINDIVERT_SRC_LOOPBACK,
+									 LINDIVERT_SRC_PKT_LEN,
+									 LINDIVERT_SRC_HOOK};
 	return rng.chance(85) ? valid[rng.below(sizeof(valid) / sizeof(valid[0]))] : static_cast<uint32_t>(rng.next());
 }
 
@@ -77,7 +77,7 @@ uint32_t special(Rng& rng)
 struct RandomSets
 {
 	std::vector<Exact<uint32_t>> blocks;
-	std::vector<swdiv_vm_set>	 views;
+	std::vector<lindivert_vm_set>	 views;
 };
 
 RandomSets random_sets(Rng& rng)
@@ -88,7 +88,7 @@ RandomSets random_sets(Rng& rng)
 	{
 		const uint32_t	kind = rng.chance(90) ? 1 + rng.below(2) : static_cast<uint32_t>(rng.next());
 		const uint32_t	n	 = rng.chance(10) ? 0 : rng.below(40);
-		const uint32_t	per	 = kind == SWDIV_SET_PORTS ? 2 : 1;
+		const uint32_t	per	 = kind == LINDIVERT_SET_PORTS ? 2 : 1;
 		Exact<uint32_t> block(static_cast<size_t>(n) * per);
 		for (size_t j = 0; j < block.size; ++j)
 			block.get()[j] = special(rng);
@@ -118,23 +118,23 @@ RandomSets random_sets(Rng& rng)
 	return sets;
 }
 
-std::vector<swdiv_insn> random_program(Rng& rng)
+std::vector<lindivert_insn> random_program(Rng& rng)
 {
 	const uint32_t			n = rng.chance(5) ? 0 : rng.below(50);
-	std::vector<swdiv_insn> insns(n);
+	std::vector<lindivert_insn> insns(n);
 	for (uint32_t i = 0; i < n; ++i)
 	{
-		swdiv_insn& insn = insns[i];
+		lindivert_insn& insn = insns[i];
 		insn.op			 = rng.chance(10) ? static_cast<uint16_t>(rng.next())
-										  : static_cast<uint16_t>(rng.chance(12) ? SWDIV_OP_ACCEPT : 2 + rng.below(10));
+										  : static_cast<uint16_t>(rng.chance(12) ? LINDIVERT_OP_ACCEPT : 2 + rng.below(10));
 		insn.src		 = static_cast<uint16_t>(pick_src(rng));
 		insn.fail		 = rng.chance(75) ? static_cast<uint16_t>(i + 1 + rng.below(n - i + 1)) : static_cast<uint16_t>(rng.next());
 		insn.k			 = rng.chance(70) ? 0 : static_cast<uint16_t>(rng.chance(80) ? rng.below(300) : rng.next());
 		insn.a			 = special(rng);
 		insn.b			 = rng.chance(50) ? 0 : special(rng);
-		if (insn.op == SWDIV_OP_ACCEPT && rng.chance(80))
+		if (insn.op == LINDIVERT_OP_ACCEPT && rng.chance(80))
 			insn.fail = insn.src = insn.k = 0, insn.a = insn.b = 0;
-		if ((insn.op == SWDIV_OP_IN_SET || insn.op == SWDIV_OP_NOT_IN_SET) && rng.chance(70))
+		if ((insn.op == LINDIVERT_OP_IN_SET || insn.op == LINDIVERT_OP_NOT_IN_SET) && rng.chance(70))
 			insn.a = rng.below(5), insn.b = 0;
 	}
 	return insns;
@@ -164,18 +164,18 @@ Bytes hostile_packet(Rng& rng)
 
 unsigned long long g_runs = 0, g_matches = 0, g_verified = 0, g_programs = 0, g_max_steps = 0;
 
-void run_on_packets(Rng& rng, const std::vector<swdiv_insn>& program, const RandomSets& sets, bool verified, unsigned packets)
+void run_on_packets(Rng& rng, const std::vector<lindivert_insn>& program, const RandomSets& sets, bool verified, unsigned packets)
 {
 	const uint32_t	  n = static_cast<uint32_t>(program.size());
-	Exact<swdiv_insn> insns(n);
+	Exact<lindivert_insn> insns(n);
 	std::copy(program.begin(), program.end(), insns.get());
 	for (unsigned i = 0; i < packets; ++i)
 	{
 		const Bytes			 packet = hostile_packet(rng);
 		const Exact<uint8_t> block	= exact_bytes(packet);
-		swdiv_vm_ctx		 ctx	= {};
+		lindivert_vm_ctx		 ctx	= {};
 		ctx.pkt						= block.get();
-		ctx.len						= static_cast<uint32_t>(std::min<size_t>(packet.size(), SWDIV_VM_PREFIX));
+		ctx.len						= static_cast<uint32_t>(std::min<size_t>(packet.size(), LINDIVERT_VM_PREFIX));
 		ctx.total_len				= static_cast<uint32_t>(packet.size());
 		ctx.in_ifindex				= rng.below(5);
 		ctx.out_ifindex				= rng.below(5);
@@ -185,13 +185,13 @@ void run_on_packets(Rng& rng, const std::vector<swdiv_insn>& program, const Rand
 		if (rng.chance(3))
 			ctx.len = static_cast<uint32_t>(packet.size());	 // an oversized prefix is refused, not read
 		g_steps			 = 0;
-		const int result = swdiv_vm_run(insns.get(), n, sets.views.data(), static_cast<uint32_t>(sets.views.size()), &ctx);
+		const int result = lindivert_vm_run(insns.get(), n, sets.views.data(), static_cast<uint32_t>(sets.views.size()), &ctx);
 		if (result != 0 && result != 1)
 			fail("the VM returned something other than 0 or 1");
 		// Every executed instruction moves forward, so a program never executes more steps than it has instructions
 		if (g_steps > n)
 			fail("the VM executed more instructions than the program has");
-		if (verified && g_steps > SWDIV_MAX_INSNS)
+		if (verified && g_steps > LINDIVERT_MAX_INSNS)
 			fail("a verified program ran longer than the limit");
 		g_max_steps = std::max<unsigned long long>(g_max_steps, g_steps);
 		++g_runs;
@@ -201,13 +201,13 @@ void run_on_packets(Rng& rng, const std::vector<swdiv_insn>& program, const Rand
 
 void fuzz_programs(Rng& rng)
 {
-	const std::vector<swdiv_insn> program = random_program(rng);
+	const std::vector<lindivert_insn> program = random_program(rng);
 	RandomSets					  sets	  = random_sets(rng);
 	bool						  sets_ok = true;
-	for (const swdiv_vm_set& set : sets.views)
-		if (swdiv_vm_verify_set(set.kind, set.n, set.elems) != 0)
+	for (const lindivert_vm_set& set : sets.views)
+		if (lindivert_vm_verify_set(set.kind, set.n, set.elems) != 0)
 			sets_ok = false;
-	const bool verified = sets_ok && swdiv_vm_verify(program.data(),
+	const bool verified = sets_ok && lindivert_vm_verify(program.data(),
 													 static_cast<uint32_t>(program.size()),
 													 sets.views.data(),
 													 static_cast<uint32_t>(sets.views.size())) == 0;
@@ -227,11 +227,11 @@ void fuzz_mutated_real_programs(Rng& rng)
 			break;
 	if (compiled.insns.empty())
 		return;
-	std::vector<swdiv_insn> mutated = compiled.insns;
+	std::vector<lindivert_insn> mutated = compiled.insns;
 	const unsigned			edits	= 1 + rng.below(3);
 	for (unsigned e = 0; e < edits; ++e)
 	{
-		swdiv_insn& insn = mutated[rng.below(static_cast<uint32_t>(mutated.size()))];
+		lindivert_insn& insn = mutated[rng.below(static_cast<uint32_t>(mutated.size()))];
 		switch (rng.below(6))
 		{
 			case 0:
@@ -261,15 +261,15 @@ void fuzz_mutated_real_programs(Rng& rng)
 	{
 		Exact<uint32_t> block(set.elems.size());
 		std::copy(set.elems.begin(), set.elems.end(), block.get());
-		const uint32_t per = set.kind == SWDIV_SET_PORTS ? 2 : 1;
+		const uint32_t per = set.kind == LINDIVERT_SET_PORTS ? 2 : 1;
 		sets.views.push_back({set.kind, static_cast<uint32_t>(set.elems.size() / per), block.get()});
 		sets.blocks.push_back(std::move(block));
-		if (swdiv_vm_verify_set(set.kind, static_cast<uint32_t>(set.elems.size() / per), set.elems.data()) != 0)
+		if (lindivert_vm_verify_set(set.kind, static_cast<uint32_t>(set.elems.size() / per), set.elems.data()) != 0)
 			sets_ok = false;
 	}
 	if (!sets_ok)
 		fail("the compiler produced a set the verifier refuses");
-	const bool verified = swdiv_vm_verify(mutated.data(),
+	const bool verified = lindivert_vm_verify(mutated.data(),
 										  static_cast<uint32_t>(mutated.size()),
 										  sets.views.data(),
 										  static_cast<uint32_t>(sets.views.size())) == 0;
@@ -306,8 +306,8 @@ void fuzz_set_search(Rng& rng)
 	}
 	block = Exact<uint32_t>(elems.size());
 	std::copy(elems.begin(), elems.end(), block.get());
-	const swdiv_vm_set set{static_cast<uint32_t>(ports ? SWDIV_SET_PORTS : SWDIV_SET_IPV4), n, block.get()};
-	if (swdiv_vm_verify_set(set.kind, n, set.elems) != 0)
+	const lindivert_vm_set set{static_cast<uint32_t>(ports ? LINDIVERT_SET_PORTS : LINDIVERT_SET_IPV4), n, block.get()};
+	if (lindivert_vm_verify_set(set.kind, n, set.elems) != 0)
 		fail("a set built to be valid was refused");
 	for (uint32_t v = 0; v < 520; v += 1)
 	{
@@ -317,7 +317,7 @@ void fuzz_set_search(Rng& rng)
 		else
 			for (uint32_t i = 0; i < n; ++i)
 				expected |= v >= elems[2 * i] && v <= elems[2 * i + 1];
-		if (swdiv_vm_in_set(&set, v) != (expected ? 1 : 0))
+		if (lindivert_vm_in_set(&set, v) != (expected ? 1 : 0))
 			fail("the set search disagrees with a linear scan");
 	}
 }

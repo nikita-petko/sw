@@ -33,13 +33,13 @@ All VM Tests: Pass
 
 6. Run the whole VM suite on Kernel A, 5 or more times, with `--slub-debug FZP` (the default) and 8 CPUs. Any `BUG`, `KASAN`, lockdep splat or `WARNING` is a failure. Then repeat on Kernel B and triage every KCSAN report.
 7. Check these likely spots by hand:
-   - **`READ_ONCE`/`WRITE_ONCE` pairing on `release_bit`** (written in `swdiv_hook_start/stop`, read in the hook and in resume) and on the `started`, `hold_mode` and `layers` flags.
-   - **Per-CPU stats and the injector marker.** `swdiv_injector` is a per-CPU pointer set with BH off.
+   - **`READ_ONCE`/`WRITE_ONCE` pairing on `release_bit`** (written in `lindivert_hook_start/stop`, read in the hook and in resume) and on the `started`, `hold_mode` and `layers` flags.
+   - **Per-CPU stats and the injector marker.** `lindivert_injector` is a per-CPU pointer set with BH off.
    - **The consumer index.** `ring->cons->cons` is user-writable shared memory, read with `READ_ONCE`.
-   - **`ready` flag publication** in `swdiv_ring_push` (the `smp_store_release` path).
-   - **`swdiv_release_used` and the release-bit pool**, under `swdiv_handles_lock`.
-8. **Memory leaks.** After each test, trigger `echo scan > /sys/kernel/debug/kmemleak` and read it. The `lindivert_held` cache check already runs at module exit. Add the same check around sockets: `sock_put` in `swdiv_entry_free` for socket-owned packets (`backend_sigkill`, `backend_tcp`) must balance.
-9. **Module exit with pending RCU callbacks.** `prog.c` uses `kvfree_rcu`. Check that `swdiv_exit` (or `swdiv_release`) calls `kvfree_rcu_barrier()` or `rcu_barrier()` before the module text can go away. I didn't verify this. Test by closing handles and doing `rmmod` immediately while `SET_PROGRAM` swaps happen, `filter_swap`-style, in a loop.
+   - **`ready` flag publication** in `lindivert_ring_push` (the `smp_store_release` path).
+   - **`lindivert_release_used` and the release-bit pool**, under `lindivert_handles_lock`.
+8. **Memory leaks.** After each test, trigger `echo scan > /sys/kernel/debug/kmemleak` and read it. The `lindivert_held` cache check already runs at module exit. Add the same check around sockets: `sock_put` in `lindivert_entry_free` for socket-owned packets (`backend_sigkill`, `backend_tcp`) must balance.
+9. **Module exit with pending RCU callbacks.** `prog.c` uses `kvfree_rcu`. Check that `lindivert_exit` (or `lindivert_release`) calls `kvfree_rcu_barrier()` or `rcu_barrier()` before the module text can go away. I didn't verify this. Test by closing handles and doing `rmmod` immediately while `SET_PROGRAM` swaps happen, `filter_swap`-style, in a loop.
 10. **Fault injection.** Use `/sys/kernel/debug/failslab/*` and `fail_page_alloc`, scoped to the `lindivert` process via `/proc/<pid>/make-it-fail`. Run `fuzz`, `filter_swap`, the hold paths and `OPEN`/`mmap` under it, and expect only clean `ENOMEM` and no leaks or oopses. Check these paths specifically: `kmem_cache_zalloc` in hold, `__xa_insert`, `skb_gso_segment`, `pskb_expand_head` in resume-mod, `memdup_user`, and every `kvmalloc` in `prog.c`.
 
 ## 2. Targeted stress tests (add as new `t_*` tests in `scripts/tests/test_lindivert_hold.sh`)
@@ -47,7 +47,7 @@ All VM Tests: Pass
 11. **Netns churn.**
     - In a loop of 1000+ iterations, create a netns, open a handle there (via `nsenter` or `setns`), start it, push traffic so packets are held, then kill the process and delete the namespace.
     - Also delete the namespace while the handle is open and packets are held. The handle takes a `get_net` reference, so check that `ip netns del` returns, that the namespace actually goes away after the handle closes, and that held packets are released or dropped exactly once.
-    - Add a held packet whose in-device is in a namespace that dies. The netdevice notifier (`swdiv_netdev_event`) must drop it.
+    - Add a held packet whose in-device is in a namespace that dies. The netdevice notifier (`lindivert_netdev_event`) must drop it.
 12. **Module reload under traffic.**
     - Loop `insmod`, start handles, run traffic, close handles, `rmmod` for 500+ cycles with a flood always running on the forward path. The module must stay unloadable and traffic must never stall while no handle exists.
     - Also loop `lagsw` start and stop cycles, with the embedded module and `LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1`, in the `test_lindivert_localhost_vm.sh` harness.
@@ -86,7 +86,7 @@ All VM Tests: Pass
     - Integer overflow in size computations (`slots * slot_bytes`, set element totals, `n * sizeof`).
     - Every length used from user space (`len`, `count`, `n_insns`, `n_sets`, `elems`).
     - Bounds in the VM interpreter, which runs against a 256-byte prefix.
-    - Information leaks: uninitialised bytes in ring slots, the `swdiv_stats` copy, and `copy_to_user` structures with padding.
+    - Information leaks: uninitialised bytes in ring slots, the `lindivert_abi_stats` copy, and `copy_to_user` structures with padding.
     - Privilege checks.
     - Resource exhaustion: a ring per `OPEN`, held packets per handle, and sockets pinned by held packets (a held socket-owned packet keeps its owner alive; check that a malicious reader can't pin unlimited memory).
 23. Decide policies the code doesn't have yet:
@@ -94,7 +94,7 @@ All VM Tests: Pass
     - A global cap on rings and held packets, and memcg accounting.
     - The overflow `drop` policy (risk 10: today a full ring lets the packet through).
     - Whether packets hold-expired by the module should be logged or rate-limited.
-24. Get a second person to review `hold.c`, `inject.c`, `prog.c` and `lindivert_vm.h`. The riskiest spots are the held-entry take protocol with the `ready` flag, resume through `nf_hook_slow`, `swdiv_entry_resume_mod` (skb reshaping and re-routing) and the `kvfree_rcu` program swap.
+24. Get a second person to review `hold.c`, `inject.c`, `prog.c` and `lindivert_vm.h`. The riskiest spots are the held-entry take protocol with the `ready` flag, resume through `nf_hook_slow`, `lindivert_entry_resume_mod` (skb reshaping and re-routing) and the `kvfree_rcu` program swap.
 
 ## 5. Kernel matrix
 

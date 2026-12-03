@@ -99,11 +99,11 @@ struct Meta
 };
 
 // What the hook hands the VM: the first 256 bytes and the real length
-inline swdiv_vm_ctx context(const Bytes& packet, const Meta& meta)
+inline lindivert_vm_ctx context(const Bytes& packet, const Meta& meta)
 {
-	swdiv_vm_ctx ctx = {};
+	lindivert_vm_ctx ctx = {};
 	ctx.pkt			 = packet.data();
-	ctx.len			 = static_cast<uint32_t>(std::min<size_t>(packet.size(), SWDIV_VM_PREFIX));
+	ctx.len			 = static_cast<uint32_t>(std::min<size_t>(packet.size(), LINDIVERT_VM_PREFIX));
 	ctx.total_len	 = static_cast<uint32_t>(packet.size());
 	ctx.in_ifindex	 = meta.in_ifindex;
 	ctx.out_ifindex	 = meta.out_ifindex;
@@ -115,9 +115,9 @@ inline swdiv_vm_ctx context(const Bytes& packet, const Meta& meta)
 
 inline bool run(const lindivertf::Program& program, const Bytes& packet, const Meta& meta = {})
 {
-	const std::vector<swdiv_vm_set> sets = lindivertf::vm_sets(program);
-	const swdiv_vm_ctx				ctx	 = context(packet, meta);
-	return swdiv_vm_run(program.insns.data(),
+	const std::vector<lindivert_vm_set> sets = lindivertf::vm_sets(program);
+	const lindivert_vm_ctx				ctx	 = context(packet, meta);
+	return lindivert_vm_run(program.insns.data(),
 						static_cast<uint32_t>(program.insns.size()),
 						sets.data(),
 						static_cast<uint32_t>(sets.size()),
@@ -265,7 +265,7 @@ inline Facts facts_of(const Bytes& packet, const Meta& meta)
 {
 	Facts f;
 	f.meta				   = meta;
-	const size_t available = std::min<size_t>(packet.size(), SWDIV_VM_PREFIX);
+	const size_t available = std::min<size_t>(packet.size(), LINDIVERT_VM_PREFIX);
 	if (available < 20 || (packet[0] >> 4) != 4)
 		return f;
 	const size_t ihl = static_cast<size_t>(packet[0] & 15) * 4;

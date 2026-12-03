@@ -3,12 +3,12 @@
 traffic with the lindivert ring, AF_PACKET (TPACKET_V3) and NFQUEUE.
 
 Build first:   xmake build swbench lindivert
-Everything except `swdiv` needs no privileges (the rig lives in throw-away user+network namespaces):
+Everything except `lindivert` needs no privileges (the rig lives in throw-away user+network namespaces):
     python3 pocs/linux_kernel_module_backend/bench.py --check
     python3 pocs/linux_kernel_module_backend/bench.py --modes baseline,afpacket,nfq --pps 20000,100000
-`swdiv` needs the module loaded (`sudo insmod build/linux/x86_64/debug/lindivert.ko`) and real root, because /dev/lindivert is
+`lindivert` needs the module loaded (`sudo insmod build/linux/x86_64/debug/lindivert.ko`) and real root, because /dev/lindivert is
 root-only and the module is host-wide:
-    sudo python3 pocs/linux_kernel_module_backend/bench.py --check --modes swdiv
+    sudo python3 pocs/linux_kernel_module_backend/bench.py --check --modes lindivert
     sudo python3 pocs/linux_kernel_module_backend/bench.py --pps 20000,100000
 
 Topology (the process runs in the gateway namespace; client and server are child namespaces):
@@ -132,7 +132,7 @@ table ip swb {
 
 
 PARAMS = "/sys/module/lindivert/parameters/"
-SWDIV_MODE = re.compile(r"^swdiv(?:_legacy|@(\d+)(?::(\d+))?)?$")
+LINDIVERT_MODE = re.compile(r"^lindivert(?:_legacy|@(\d+)(?::(\d+))?)?$")
 
 
 def set_param(path, value):
@@ -150,21 +150,21 @@ def reader_for(mode, scenario):
         return ("afpacket", []) if not spec["hold"] else None
     if mode == "nfq":
         return ("nfq-hold", hold_args) if spec["hold"] else None
-    return ("swdiv-hold", hold_args) if spec["hold"] else ("swdiv", [])
+    return ("lindivert-hold", hold_args) if spec["hold"] else ("lindivert", [])
 
 
 def run_once(rig, mode, pps, size, seconds, snap=224, slots=16384, decoy=False, scenario=None):
-    # swdiv@US[:BATCH] is the ring sniffer with module parameters wake_us=US (and wake_batch=BATCH) for that run only;
-    # swdiv_legacy is swdiv@0, the wake-up per packet. Plain `swdiv` uses whatever the module currently has.
-    match = SWDIV_MODE.match(mode)
-    if match and mode != "swdiv":
-        wake_us = 0 if mode == "swdiv_legacy" else int(match.group(1))
+    # lindivert@US[:BATCH] is the ring sniffer with module parameters wake_us=US (and wake_batch=BATCH) for that run only;
+    # lindivert_legacy is lindivert@0, the wake-up per packet. Plain `lindivert` uses whatever the module currently has.
+    match = LINDIVERT_MODE.match(mode)
+    if match and mode != "lindivert":
+        wake_us = 0 if mode == "lindivert_legacy" else int(match.group(1))
         saved = {name: open(PARAMS + name).read().strip() for name in ("wake_us", "wake_batch")}
         set_param(PARAMS + "wake_us", wake_us)
         if match.group(2):
             set_param(PARAMS + "wake_batch", match.group(2))
         try:
-            return run_once(rig, "swdiv", pps, size, seconds, snap, slots, decoy, scenario)
+            return run_once(rig, "lindivert", pps, size, seconds, snap, slots, decoy, scenario)
         finally:
             for name, value in saved.items():
                 set_param(PARAMS + name, value)
@@ -260,14 +260,14 @@ def check_killed_sniffer(rig, mode):
     return not ok
 
 
-BACKEND_OF = {"afpacket": "afpacket", "nfq": "nfqueue", "swdiv": "lindivert"}
+BACKEND_OF = {"afpacket": "afpacket", "nfq": "nfqueue", "lindivert": "lindivert"}
 
 
 def backend_label(mode):
-    """swdiv_legacy and swdiv@US[:BATCH] are the lindivert backend with module parameters, reported as lindivert@..."""
-    if mode == "swdiv_legacy":
+    """lindivert_legacy and lindivert@US[:BATCH] are the lindivert backend with module parameters, reported as lindivert@..."""
+    if mode == "lindivert_legacy":
         return "lindivert@0"
-    return "lindivert@" + mode[len("swdiv@"):] if mode.startswith("swdiv@") else BACKEND_OF[mode]
+    return "lindivert@" + mode[len("lindivert@"):] if mode.startswith("lindivert@") else BACKEND_OF[mode]
 
 
 def bench(rig, modes, pps_list, sizes, seconds, runs, snap, slots, scenarios, json_path):
@@ -307,7 +307,7 @@ def bench(rig, modes, pps_list, sizes, seconds, runs, snap, slots, scenarios, js
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--modes", default="afpacket,nfq,swdiv_legacy,swdiv", help="backends: afpacket, nfq, swdiv; swdiv@US[:BATCH] sets the module's wake_us/wake_batch for that run; swdiv_legacy = swdiv@0 (wake per packet); plain swdiv uses the current values. The baseline is the `baseline` scenario")
+    parser.add_argument("--modes", default="afpacket,nfq,lindivert_legacy,lindivert", help="backends: afpacket, nfq, lindivert; lindivert@US[:BATCH] sets the module's wake_us/wake_batch for that run; lindivert_legacy = lindivert@0 (wake per packet); plain lindivert uses the current values. The baseline is the `baseline` scenario")
     common.add_common_arguments(parser)
     parser.add_argument("--snap", type=int, default=224, help="bytes of each packet that are copied (all modes)")
     parser.add_argument("--slots", type=int, default=16384)
@@ -320,15 +320,15 @@ def main():
 
     modes = args.modes.split(",")
     for mode in modes:
-        if mode not in ("baseline", "afpacket", "nfq") and not SWDIV_MODE.match(mode):
-            sys.exit(f"unknown mode {mode}: use afpacket, nfq, swdiv, swdiv_legacy or swdiv@WAKE_US[:WAKE_BATCH]")
-    for swdiv_mode in [m for m in modes if m.startswith("swdiv")]:
+        if mode not in ("baseline", "afpacket", "nfq") and not LINDIVERT_MODE.match(mode):
+            sys.exit(f"unknown mode {mode}: use afpacket, nfq, lindivert, lindivert_legacy or lindivert@WAKE_US[:WAKE_BATCH]")
+    for lindivert_mode in [m for m in modes if m.startswith("lindivert")]:
         if not os.path.exists("/dev/lindivert"):
-            print(f"note: /dev/lindivert not found, skipping {swdiv_mode} (load the module first)", file=sys.stderr)
-            modes.remove(swdiv_mode)
+            print(f"note: /dev/lindivert not found, skipping {lindivert_mode} (load the module first)", file=sys.stderr)
+            modes.remove(lindivert_mode)
         elif os.geteuid() != 0:
-            print(f"note: {swdiv_mode} needs real root, skipping it", file=sys.stderr)
-            modes.remove(swdiv_mode)
+            print(f"note: {lindivert_mode} needs real root, skipping it", file=sys.stderr)
+            modes.remove(lindivert_mode)
 
     rig = Rig(find_swbench(args.swbench))
     try:

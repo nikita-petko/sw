@@ -120,7 +120,7 @@ def linux_suite(log, args):
     script = os.path.join(ROOT, "pocs", "linux_kernel_module_backend", "bench.py")
     modes = ["afpacket", "nfq"]
     if is_elevated() and module_loaded():
-        modes.append("swdiv")
+        modes.append("lindivert")
     elif is_elevated():
         log.line("lindivert.ko is not loaded (sudo insmod build/linux/x86_64/<mode>/lindivert.ko): skipping the kernel module rows")
     else:

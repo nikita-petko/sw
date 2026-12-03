@@ -3,9 +3,9 @@
 // All results are printed as one `key=value` line, parsed by bench.py.
 //   swbench flood  --dst IP --port P --pps N --seconds S --size B
 //   swbench sink   --port P
-//   swbench sniff  --mode swdiv|afpacket|nfq --port P [--iface IF] [--snap B] [--slots N]
-//   swbench sniff  --mode swdiv-hold|nfq-hold --port P [--proto udp|tcp] [--delay-ms D] [--drop-every K] [--batch yes] [--modify payload]
-//   swbench sniff  --mode swdiv-hold ... [--prio N] [--snap B] [--modify payload|grow|shrink|dport|dst|bad] [--to-port P] [--to-ip IP]
+//   swbench sniff  --mode lindivert|afpacket|nfq --port P [--iface IF] [--snap B] [--slots N]
+//   swbench sniff  --mode lindivert-hold|nfq-hold --port P [--proto udp|tcp] [--delay-ms D] [--drop-every K] [--batch yes] [--modify payload]
+//   swbench sniff  --mode lindivert-hold ... [--prio N] [--snap B] [--modify payload|grow|shrink|dport|dst|bad] [--to-port P] [--to-ip IP]
 //                                        [--twin yes --inject-if IF]   modify every held packet / inject a copy of it before resuming
 //   swbench sniff  ... [--filter "WinDivert-style filter"] [--filter2 F2 --swap-ms T]   filter program instead of --port/--proto; F2
 //   replaces it after T ms swbench vmcheck [--filters N --packets M --seed S]   kernel against the reference evaluator, on packets injected
@@ -360,7 +360,7 @@ int open_counting_handle(int priority)
 	const int fd = open("/dev/" LINDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
 		die("open /dev/" LINDIVERT_DEVICE_NAME);
-	swdiv_open_args open_args = {};
+	lindivert_open_args open_args = {};
 	open_args.slots			  = 64;
 	open_args.slot_bytes	  = 2048 + LINDIVERT_SLOT_HDR_BYTES;
 	open_args.priority		  = priority;
@@ -442,12 +442,12 @@ int run_vmcheck(const Args& args)
 			if (vmtest::run(program, packet, meta) != expected)
 				++user_mismatches;
 
-			swdiv_stats before = {}, after = {};
+			lindivert_abi_stats before = {}, after = {};
 			ioctl(under_test, LINDIVERT_IOC_STATS, &before);
-			swdiv_inject_args inject = {};
+			lindivert_inject_args inject = {};
 			inject.data				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(packet.data()));
 			inject.len				 = static_cast<__u32>(packet.size());
-			inject.flags			 = SWDIV_CALC_IP | SWDIV_CALC_L4;
+			inject.flags			 = LINDIVERT_CALC_IP | LINDIVERT_CALC_L4;
 			inject.ifindex			 = vc;
 			if (ioctl(injector, LINDIVERT_IOC_INJECT, &inject) < 0)
 			{
@@ -523,7 +523,7 @@ int run_abicheck(const Args&)
 		return fd;
 	};
 	auto open_args = [](uint32_t flags) {
-		swdiv_open_args a = {};
+		lindivert_open_args a = {};
 		a.slots			  = 64;
 		a.slot_bytes	  = 256;
 		a.flags			  = flags;
@@ -540,30 +540,30 @@ int run_abicheck(const Args&)
 			++failed;
 			std::fprintf(stderr, "abicheck FAIL: the module reports ABI version %u\n", version);
 		}
-		swdiv_open_args a = open_args(SWDIV_OPEN_HOLD);
+		lindivert_open_args a = open_args(LINDIVERT_OPEN_HOLD);
 		a.reserved3		  = 1;
 		expect("OPEN: reserved field set", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
 		a = open_args(0x10);
 		expect("OPEN: an unknown flag", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
-		a		   = open_args(SWDIV_OPEN_HOLD);
+		a		   = open_args(LINDIVERT_OPEN_HOLD);
 		a.priority = 30001;
 		expect("OPEN: priority out of range", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
-		a		  = open_args(SWDIV_OPEN_HOLD);
-		a.hold_ms = SWDIV_MAX_HOLD_MS + 1;
+		a		  = open_args(LINDIVERT_OPEN_HOLD);
+		a.hold_ms = LINDIVERT_MAX_HOLD_MS + 1;
 		expect("OPEN: hold_ms above the limit", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
-		a		   = open_args(SWDIV_OPEN_HOLD);
-		a.max_held = SWDIV_MAX_HELD + 1;
+		a		   = open_args(LINDIVERT_OPEN_HOLD);
+		a.max_held = LINDIVERT_MAX_HELD + 1;
 		expect("OPEN: max_held above the limit", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
-		a = open_args(SWDIV_OPEN_HOLD);
+		a = open_args(LINDIVERT_OPEN_HOLD);
 		expect("OPEN: a valid request", ioctl(fd, LINDIVERT_IOC_OPEN, &a), 0);
 
-		swdiv_tuple tuple = {};
+		lindivert_tuple tuple = {};
 		tuple.reserved[1] = 1;
 		expect("SET_FILTER: reserved bytes set", ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple), EINVAL);
 		tuple = {};
 		expect("SET_FILTER: all zero", ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple), 0);
 
-		swdiv_stats stats;
+		lindivert_abi_stats stats;
 		std::memset(&stats, 0xFF, sizeof(stats));
 		expect("STATS answers", ioctl(fd, LINDIVERT_IOC_STATS, &stats), 0);
 		bool reserved_zero = true;
@@ -577,12 +577,12 @@ int run_abicheck(const Args&)
 		}
 
 		expect("an ioctl that does not exist", ioctl(fd, _IO('s', 0x7f)), ENOTTY);
-		swdiv_inject_args early = {};
+		lindivert_inject_args early = {};
 		early.len				= 1;
 		expect("INJECT before START", ioctl(fd, LINDIVERT_IOC_INJECT, &early), EINVAL);
 		expect("START", ioctl(fd, LINDIVERT_IOC_START), 0);
 
-		swdiv_inject_args inject	 = {};
+		lindivert_inject_args inject	 = {};
 		unsigned char	  packet[64] = {};
 		inject.data					 = static_cast<__u64>(reinterpret_cast<uintptr_t>(packet));
 		inject.len					 = sizeof(packet);
@@ -596,8 +596,8 @@ int run_abicheck(const Args&)
 		inject.len	 = 0;
 		expect("INJECT: no bytes", ioctl(fd, LINDIVERT_IOC_INJECT, &inject), EINVAL);
 
-		swdiv_verdict	   items[8] = {};
-		swdiv_verdict_args args		= {};
+		lindivert_verdict	   items[8] = {};
+		lindivert_verdict_args args		= {};
 		args.items					= static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
 		args.count					= 1;
 		args.reserved				= 1;
@@ -605,18 +605,18 @@ int run_abicheck(const Args&)
 		args.reserved = 0;
 		args.count	  = 0;
 		expect("VERDICT: no items", ioctl(fd, LINDIVERT_IOC_VERDICT, &args), EINVAL);
-		args.count = SWDIV_MAX_VERDICTS + 1;
+		args.count = LINDIVERT_MAX_VERDICTS + 1;
 		expect("VERDICT: too many items", ioctl(fd, LINDIVERT_IOC_VERDICT, &args), EINVAL);
 
 		// One call, several items: each carries its own status
 		struct Item
 		{
 			const char*	  what;
-			swdiv_verdict v;
+			lindivert_verdict v;
 			int			  status;
 		};
 		auto verdict = [](uint32_t kind, uint64_t data, uint32_t len, uint32_t flags) {
-			swdiv_verdict v = {};
+			lindivert_verdict v = {};
 			v.id			= 424242;  // no such held packet
 			v.verdict		= kind;
 			v.data			= data;
@@ -625,15 +625,15 @@ int run_abicheck(const Args&)
 			return v;
 		};
 		const Item list[] = {
-			{"RESUME with nothing else set (no such packet)", verdict(SWDIV_V_RESUME, 0, 0, 0), ENOENT},
-			{"DROP with nothing else set (no such packet)", verdict(SWDIV_V_DROP, 0, 0, 0), ENOENT},
-			{"RESUME with data set", verdict(SWDIV_V_RESUME, 1, 0, 0), EINVAL},
-			{"RESUME with len set", verdict(SWDIV_V_RESUME, 0, 1, 0), EINVAL},
-			{"RESUME with flags set", verdict(SWDIV_V_RESUME, 0, 0, SWDIV_CALC_IP), EINVAL},
-			{"DROP with flags set", verdict(SWDIV_V_DROP, 0, 0, 0x80), EINVAL},
+			{"RESUME with nothing else set (no such packet)", verdict(LINDIVERT_V_RESUME, 0, 0, 0), ENOENT},
+			{"DROP with nothing else set (no such packet)", verdict(LINDIVERT_V_DROP, 0, 0, 0), ENOENT},
+			{"RESUME with data set", verdict(LINDIVERT_V_RESUME, 1, 0, 0), EINVAL},
+			{"RESUME with len set", verdict(LINDIVERT_V_RESUME, 0, 1, 0), EINVAL},
+			{"RESUME with flags set", verdict(LINDIVERT_V_RESUME, 0, 0, LINDIVERT_CALC_IP), EINVAL},
+			{"DROP with flags set", verdict(LINDIVERT_V_DROP, 0, 0, 0x80), EINVAL},
 			{"an unknown verdict", verdict(99, 0, 0, 0), EINVAL},
 			{"RESUME_MOD with an unknown flag",
-			 verdict(SWDIV_V_RESUME_MOD, static_cast<__u64>(reinterpret_cast<uintptr_t>(packet)), sizeof(packet), 0x4),
+			 verdict(LINDIVERT_V_RESUME_MOD, static_cast<__u64>(reinterpret_cast<uintptr_t>(packet)), sizeof(packet), 0x4),
 			 EINVAL},
 		};
 		for (size_t index = 0; index < sizeof(list) / sizeof(list[0]); ++index)
@@ -658,10 +658,10 @@ int run_abicheck(const Args&)
 	{
 		// A handle that does not hold has no verdicts to give
 		const int		fd = open_device();
-		swdiv_open_args a  = open_args(0);
+		lindivert_open_args a  = open_args(0);
 		expect("OPEN (sniffing)", ioctl(fd, LINDIVERT_IOC_OPEN, &a), 0);
-		swdiv_verdict	   item = {};
-		swdiv_verdict_args args = {};
+		lindivert_verdict	   item = {};
+		lindivert_verdict_args args = {};
 		args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(&item));
 		args.count				= 1;
 		expect("VERDICT on a handle that does not hold", ioctl(fd, LINDIVERT_IOC_VERDICT, &args), EINVAL);
@@ -680,39 +680,39 @@ int run_progcheck(const Args&)
 	struct Case
 	{
 		std::string						   what;
-		std::vector<swdiv_insn>			   insns;
-		std::vector<swdiv_set_desc>		   descs;
+		std::vector<lindivert_insn>			   insns;
+		std::vector<lindivert_set_desc>		   descs;
 		std::vector<std::vector<uint32_t>> arrays;		  // the memory the descriptors point to
 		int								   expect_errno;  // 0: accepted
 	};
 	std::vector<Case> cases;
 	auto			  insn = [](uint16_t op, uint16_t src, uint32_t a, uint32_t b, uint16_t fail, uint16_t k = 0) {
-		swdiv_insn i = {};
+		lindivert_insn i = {};
 		i.op = op, i.src = src, i.a = a, i.b = b, i.fail = fail, i.k = k;
 		return i;
 	};
-	const swdiv_insn accept = insn(SWDIV_OP_ACCEPT, 0, 0, 0, 0);
-	auto			 add	= [&](const std::string& what, std::vector<swdiv_insn> insns, int expect) {
+	const lindivert_insn accept = insn(LINDIVERT_OP_ACCEPT, 0, 0, 0, 0);
+	auto			 add	= [&](const std::string& what, std::vector<lindivert_insn> insns, int expect) {
 		Case c;
 		c.what = what, c.insns = std::move(insns), c.expect_errno = expect;
 		cases.push_back(std::move(c));
 	};
 	auto add_set = [&](Case& c, uint32_t kind, std::vector<uint32_t> elems) {
 		c.arrays.push_back(std::move(elems));
-		swdiv_set_desc d = {};
+		lindivert_set_desc d = {};
 		d.kind			 = kind;
-		d.n				 = static_cast<__u32>(c.arrays.back().size() / (kind == SWDIV_SET_PORTS ? 2 : 1));
+		d.n				 = static_cast<__u32>(c.arrays.back().size() / (kind == LINDIVERT_SET_PORTS ? 2 : 1));
 		c.descs.push_back(d);
 	};
-	add("a plain program", {insn(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 17, 0, 2), accept}, 0);
+	add("a plain program", {insn(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 17, 0, 2), accept}, 0);
 	add("a program with no instructions", {}, 0);
-	add("a jump that does not go forward", {insn(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 17, 0, 0), accept}, EINVAL);
-	add("a jump past the end", {insn(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 17, 0, 3), accept}, EINVAL);
-	add("an unknown operation", {insn(40, SWDIV_SRC_IP_PROTO, 17, 0, 1)}, EINVAL);
-	add("an unknown source", {insn(SWDIV_OP_EQ, 77, 17, 0, 1)}, EINVAL);
-	add("a read offset beyond the prefix", {insn(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 0, 0, 1, 256)}, EINVAL);
+	add("a jump that does not go forward", {insn(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 17, 0, 0), accept}, EINVAL);
+	add("a jump past the end", {insn(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 17, 0, 3), accept}, EINVAL);
+	add("an unknown operation", {insn(40, LINDIVERT_SRC_IP_PROTO, 17, 0, 1)}, EINVAL);
+	add("an unknown source", {insn(LINDIVERT_OP_EQ, 77, 17, 0, 1)}, EINVAL);
+	add("a read offset beyond the prefix", {insn(LINDIVERT_OP_EQ, LINDIVERT_SRC_RAW_BYTE, 0, 0, 1, 256)}, EINVAL);
 	{
-		std::vector<swdiv_insn> max(SWDIV_MAX_INSNS, accept);
+		std::vector<lindivert_insn> max(LINDIVERT_MAX_INSNS, accept);
 		add("the largest program (4096 instructions)", max, 0);
 		max.push_back(accept);
 		add("one instruction too many", max, EINVAL);
@@ -720,24 +720,24 @@ int run_progcheck(const Args&)
 	{
 		Case c;
 		c.what		   = "a set that does not exist";
-		c.insns		   = {insn(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 3, 0, 2), accept};
+		c.insns		   = {insn(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_IP_SRC, 3, 0, 2), accept};
 		c.expect_errno = EINVAL;
 		cases.push_back(c);
 	}
 	{
 		Case c;
 		c.what		   = "an address set that is used";
-		c.insns		   = {insn(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), accept};
+		c.insns		   = {insn(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_IP_SRC, 0, 0, 2), accept};
 		c.expect_errno = 0;
-		add_set(c, SWDIV_SET_IPV4, {1, 5, 9});
+		add_set(c, LINDIVERT_SET_IPV4, {1, 5, 9});
 		cases.push_back(c);
 	}
 	for (const auto& [what, kind, elems] : std::vector<std::tuple<std::string, uint32_t, std::vector<uint32_t>>>{
-			 {"an unsorted address set", SWDIV_SET_IPV4, {5, 1}},
-			 {"an address set with a duplicate", SWDIV_SET_IPV4, {5, 5}},
-			 {"overlapping port ranges", SWDIV_SET_PORTS, {10, 20, 20, 30}},
-			 {"a reversed port range", SWDIV_SET_PORTS, {30, 20}},
-			 {"a port beyond 65535", SWDIV_SET_PORTS, {10, 70000}},
+			 {"an unsorted address set", LINDIVERT_SET_IPV4, {5, 1}},
+			 {"an address set with a duplicate", LINDIVERT_SET_IPV4, {5, 5}},
+			 {"overlapping port ranges", LINDIVERT_SET_PORTS, {10, 20, 20, 30}},
+			 {"a reversed port range", LINDIVERT_SET_PORTS, {30, 20}},
+			 {"a port beyond 65535", LINDIVERT_SET_PORTS, {10, 70000}},
 			 {"an unknown set kind", 9, {1}}})
 	{
 		Case c;
@@ -750,30 +750,30 @@ int run_progcheck(const Args&)
 		Case c;
 		c.what		   = "the largest set (65536 addresses)";
 		c.expect_errno = 0;
-		std::vector<uint32_t> big(SWDIV_MAX_SET_ELEMS);
+		std::vector<uint32_t> big(LINDIVERT_MAX_SET_ELEMS);
 		for (uint32_t i = 0; i < big.size(); ++i)
 			big[i] = i;
-		add_set(c, SWDIV_SET_IPV4, big);
+		add_set(c, LINDIVERT_SET_IPV4, big);
 		cases.push_back(std::move(c));
 		Case d;
 		d.what		   = "a set one element too large";
 		d.expect_errno = EINVAL;
-		big.push_back(SWDIV_MAX_SET_ELEMS);
-		add_set(d, SWDIV_SET_IPV4, big);
+		big.push_back(LINDIVERT_MAX_SET_ELEMS);
+		add_set(d, LINDIVERT_SET_IPV4, big);
 		cases.push_back(std::move(d));
 	}
 	{
 		Case c;
 		c.what		   = "64 sets (the limit)";
 		c.expect_errno = 0;
-		for (uint32_t i = 0; i < SWDIV_MAX_SETS; ++i)
-			add_set(c, SWDIV_SET_IPV4, {i});
+		for (uint32_t i = 0; i < LINDIVERT_MAX_SETS; ++i)
+			add_set(c, LINDIVERT_SET_IPV4, {i});
 		cases.push_back(std::move(c));
 		Case d;
 		d.what		   = "65 sets";
 		d.expect_errno = EINVAL;
-		for (uint32_t i = 0; i < SWDIV_MAX_SETS + 1; ++i)
-			add_set(d, SWDIV_SET_IPV4, {i});
+		for (uint32_t i = 0; i < LINDIVERT_MAX_SETS + 1; ++i)
+			add_set(d, LINDIVERT_SET_IPV4, {i});
 		cases.push_back(std::move(d));
 	}
 	{
@@ -781,11 +781,11 @@ int run_progcheck(const Args&)
 		Case c;
 		c.what		   = "sets that add up to exactly the total limit";
 		c.expect_errno = 0;
-		std::vector<uint32_t> big(SWDIV_MAX_SET_ELEMS);
+		std::vector<uint32_t> big(LINDIVERT_MAX_SET_ELEMS);
 		for (uint32_t i = 0; i < big.size(); ++i)
 			big[i] = i;
 		for (int i = 0; i < 16; ++i)
-			add_set(c, SWDIV_SET_IPV4, big);
+			add_set(c, LINDIVERT_SET_IPV4, big);
 		cases.push_back(c);
 		Case d		   = c;
 		d.what		   = "sets that add up to more than the total limit";
@@ -793,7 +793,7 @@ int run_progcheck(const Args&)
 		d.descs.clear();
 		d.arrays.clear();
 		for (int i = 0; i < 17; ++i)
-			add_set(d, SWDIV_SET_IPV4, big);
+			add_set(d, LINDIVERT_SET_IPV4, big);
 		cases.push_back(std::move(d));
 	}
 
@@ -803,7 +803,7 @@ int run_progcheck(const Args&)
 		// The descriptors point into c.arrays (their data pointers are stable: the vectors are not touched again)
 		for (size_t i = 0; i < c.descs.size(); ++i)
 			c.descs[i].elems = static_cast<__u64>(reinterpret_cast<uintptr_t>(c.arrays[i].data()));
-		swdiv_program_args args = {};
+		lindivert_program_args args = {};
 		args.insns				= static_cast<__u64>(reinterpret_cast<uintptr_t>(c.insns.data()));
 		args.n_insns			= static_cast<__u32>(c.insns.size());
 		args.n_sets				= static_cast<__u32>(c.descs.size());
@@ -822,7 +822,7 @@ int run_progcheck(const Args&)
 		}
 	}
 	// Bad arguments of the call itself
-	auto expect = [&](const char* what, swdiv_program_args args, int expected) {
+	auto expect = [&](const char* what, lindivert_program_args args, int expected) {
 		errno			 = 0;
 		const int result = ioctl(fd, LINDIVERT_IOC_SET_PROGRAM, &args);
 		const int got	 = result == 0 ? 0 : errno;
@@ -836,7 +836,7 @@ int run_progcheck(const Args&)
 			++failed;
 		}
 	};
-	swdiv_program_args a = {};
+	lindivert_program_args a = {};
 	a.reserved			 = 1;
 	expect("reserved field set", a, EINVAL);
 	a		  = {};
@@ -877,13 +877,13 @@ int run_fuzz(const Args& args)
 	const int fd = open("/dev/" LINDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
 		die("open /dev/" LINDIVERT_DEVICE_NAME);
-	swdiv_open_args open_args = {};
+	lindivert_open_args open_args = {};
 	open_args.slots			  = 256;
 	open_args.slot_bytes	  = 2048 + LINDIVERT_SLOT_HDR_BYTES;
-	open_args.flags			  = SWDIV_OPEN_HOLD;
+	open_args.flags			  = LINDIVERT_OPEN_HOLD;
 	if (ioctl(fd, LINDIVERT_IOC_OPEN, &open_args) < 0)
 		die("LINDIVERT_IOC_OPEN");
-	swdiv_tuple tuple = {};
+	lindivert_tuple tuple = {};
 	tuple.proto		  = IPPROTO_UDP;
 	tuple.dport		  = htons(9000);
 	ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple);
@@ -915,12 +915,12 @@ int run_fuzz(const Args& args)
 		return p;
 	};
 	auto make_verdict = [](uint64_t id, uint32_t kind) {
-		swdiv_verdict v = {};
+		lindivert_verdict v = {};
 		v.id			= id;
 		v.verdict		= kind;
 		return v;
 	};
-	const uint32_t flag_choices[] = {0, SWDIV_CALC_IP, SWDIV_CALC_L4, SWDIV_CALC_IP | SWDIV_CALC_L4, 0x8, 0xFFFFFFFFu};
+	const uint32_t flag_choices[] = {0, LINDIVERT_CALC_IP, LINDIVERT_CALC_L4, LINDIVERT_CALC_IP | LINDIVERT_CALC_L4, 0x8, 0xFFFFFFFFu};
 	uint64_t	   ok = 0, einval = 0, enoent = 0, other = 0, efault = 0;
 	auto		   count = [&](int result) {
 		if (result == 0)
@@ -943,7 +943,7 @@ int run_fuzz(const Args& args)
 			case 0:
 			case 1:
 				{
-					swdiv_inject_args inject = {};
+					lindivert_inject_args inject = {};
 					inject.data				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(p.data()));
 					inject.len				 = static_cast<__u32>(p.size());
 					inject.flags			 = flag_choices[next() % 6];
@@ -953,7 +953,7 @@ int run_fuzz(const Args& args)
 				}
 			case 2:
 				{
-					swdiv_inject_args inject =
+					lindivert_inject_args inject =
 						{};	 // odd arguments: a null or wild pointer, an absurd length, an interface that does not exist
 					inject.data		= next() % 2 ? 0 : static_cast<__u64>(next());
 					inject.len		= next() % 2 ? static_cast<__u32>(next()) : static_cast<__u32>(p.size());
@@ -966,11 +966,11 @@ int run_fuzz(const Args& args)
 			case 3:
 			case 4:
 				{
-					swdiv_verdict verdict	= make_verdict(next() % 64, SWDIV_V_RESUME_MOD);
+					lindivert_verdict verdict	= make_verdict(next() % 64, LINDIVERT_V_RESUME_MOD);
 					verdict.data			= static_cast<__u64>(reinterpret_cast<uintptr_t>(p.data()));
 					verdict.len				= static_cast<__u32>(p.size());
 					verdict.flags			= flag_choices[next() % 6];
-					swdiv_verdict_args args = {};
+					lindivert_verdict_args args = {};
 					args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(&verdict));
 					args.count				= 1;
 					const int result		= ioctl(fd, LINDIVERT_IOC_VERDICT, &args);
@@ -988,11 +988,11 @@ int run_fuzz(const Args& args)
 			case 6:
 				{
 					// A program of random instructions, mostly plausible ones, with sets: the verifier decides
-					std::vector<swdiv_insn> insns(next() % 40);
+					std::vector<lindivert_insn> insns(next() % 40);
 					static const uint16_t	sources[] = {1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 30, 31, 32, 33, 34, 35};
 					for (size_t k = 0; k < insns.size(); ++k)
 					{
-						swdiv_insn& in = insns[k];
+						lindivert_insn& in = insns[k];
 						in.op		   = next() % 10 ? static_cast<uint16_t>(1 + next() % 11) : static_cast<uint16_t>(next());
 						in.src		   = next() % 6 ? sources[next() % 22] : static_cast<uint16_t>(next());
 						in.fail =
@@ -1000,23 +1000,23 @@ int run_fuzz(const Args& args)
 						in.k = next() % 3 ? 0 : static_cast<uint16_t>(next() % 300);
 						in.a = next() % 3 ? static_cast<uint32_t>(next() % 70) : static_cast<uint32_t>(next());
 						in.b = next() % 2 ? 0 : static_cast<uint32_t>(next() % 70);
-						if (in.op == SWDIV_OP_ACCEPT && next() % 4)
+						if (in.op == LINDIVERT_OP_ACCEPT && next() % 4)
 							in.fail = in.src = in.k = 0, in.a = in.b = 0;
 					}
 					std::vector<std::vector<uint32_t>> arrays(next() % 4);
-					std::vector<swdiv_set_desc>		   descs(arrays.size());
+					std::vector<lindivert_set_desc>		   descs(arrays.size());
 					for (size_t k = 0; k < arrays.size(); ++k)
 					{
 						descs[k].kind  = next() % 8 ? 1 + next() % 2 : static_cast<uint32_t>(next());
 						const size_t n = next() % 30;
-						arrays[k].resize(n * (descs[k].kind == SWDIV_SET_PORTS ? 2 : 1));
+						arrays[k].resize(n * (descs[k].kind == LINDIVERT_SET_PORTS ? 2 : 1));
 						uint32_t at = static_cast<uint32_t>(next() % 50);
 						for (uint32_t& v : arrays[k])
 							v = next() % 6 ? (at += 1 + static_cast<uint32_t>(next() % 9)) : static_cast<uint32_t>(next());
 						descs[k].n	   = static_cast<__u32>(n);
 						descs[k].elems = static_cast<__u64>(reinterpret_cast<uintptr_t>(arrays[k].data()));
 					}
-					swdiv_program_args pargs = {};
+					lindivert_program_args pargs = {};
 					pargs.insns				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(insns.data()));
 					pargs.n_insns			 = static_cast<__u32>(insns.size());
 					pargs.n_sets			 = static_cast<__u32>(descs.size());
@@ -1027,7 +1027,7 @@ int run_fuzz(const Args& args)
 			case 7:
 				{
 					// Hostile arguments of the call itself
-					swdiv_program_args pargs = {};
+					lindivert_program_args pargs = {};
 					pargs.insns				 = next() % 2 ? 0 : static_cast<__u64>(next());
 					pargs.n_insns			 = next() % 2 ? static_cast<__u32>(next() % 6000) : static_cast<__u32>(next());
 					pargs.sets				 = next() % 2 ? 0 : static_cast<__u64>(next());
@@ -1038,11 +1038,11 @@ int run_fuzz(const Args& args)
 				}
 			default:
 				{
-					swdiv_verdict verdict	= make_verdict(next(), static_cast<uint32_t>(next() % 6));
+					lindivert_verdict verdict	= make_verdict(next(), static_cast<uint32_t>(next() % 6));
 					verdict.data			= next() % 2 ? 0 : static_cast<__u64>(next());
 					verdict.len				= static_cast<__u32>(next());
 					verdict.flags			= static_cast<__u32>(next());
-					swdiv_verdict_args args = {};
+					lindivert_verdict_args args = {};
 					args.items	  = next() % 8 ? static_cast<__u64>(reinterpret_cast<uintptr_t>(&verdict)) : static_cast<__u64>(next());
 					args.count	  = next() % 8 ? 1 : static_cast<__u32>(next());
 					args.reserved = next() % 16 == 0;
@@ -1052,7 +1052,7 @@ int run_fuzz(const Args& args)
 		}
 	}
 	ioctl(fd, LINDIVERT_IOC_STOP);
-	swdiv_stats stats = {};
+	lindivert_abi_stats stats = {};
 	ioctl(fd, LINDIVERT_IOC_STATS, &stats);
 	std::printf(
 		"fuzz_iterations=%ld fuzz_ok=%llu fuzz_einval=%llu fuzz_enoent=%llu fuzz_efault=%llu fuzz_other=%llu injected=%llu "
@@ -1312,9 +1312,9 @@ void print_result(SniffResult& result, double cpu_ms)
 	std::printf("\n");
 }
 
-swdiv_verdict make_verdict(uint64_t id, uint32_t verdict)
+lindivert_verdict make_verdict(uint64_t id, uint32_t verdict)
 {
-	swdiv_verdict v = {};
+	lindivert_verdict v = {};
 	v.id			= id;
 	v.verdict		= verdict;
 	return v;
@@ -1354,7 +1354,7 @@ std::vector<unsigned char> build_modified(const unsigned char* pkt, uint32_t len
 			return out;
 		out.assign(pkt, pkt + total);
 		out[total - 1] ^= 0xFF;
-		flags = SWDIV_CALC_L4;
+		flags = LINDIVERT_CALC_L4;
 		return out;
 	}
 	if (pkt[9] != 17 || ihl + 8 > len || total > len)
@@ -1366,14 +1366,14 @@ std::vector<unsigned char> build_modified(const unsigned char* pkt, uint32_t len
 		for (size_t i = ihl + 8 + 16; i < out.size(); ++i)
 			if (out[i] == 'x')
 				out[i] = 'y';
-		flags = SWDIV_CALC_L4;
+		flags = LINDIVERT_CALC_L4;
 	}
 	else if (plan.mode == "grow")
 	{
 		out.insert(out.end(), 100, 'z');
 		put16(out, 2, static_cast<uint16_t>(out.size()));
 		put16(out, ihl + 4, static_cast<uint16_t>(out.size() - ihl));
-		flags = SWDIV_CALC_IP | SWDIV_CALC_L4;
+		flags = LINDIVERT_CALC_IP | LINDIVERT_CALC_L4;
 	}
 	else if (plan.mode == "shrink")
 	{
@@ -1381,17 +1381,17 @@ std::vector<unsigned char> build_modified(const unsigned char* pkt, uint32_t len
 			out.resize(ihl + 8 + 64);
 		put16(out, 2, static_cast<uint16_t>(out.size()));
 		put16(out, ihl + 4, static_cast<uint16_t>(out.size() - ihl));
-		flags = SWDIV_CALC_IP | SWDIV_CALC_L4;
+		flags = LINDIVERT_CALC_IP | LINDIVERT_CALC_L4;
 	}
 	else if (plan.mode == "dport")
 	{
 		put16(out, ihl + 2, plan.to_port);
-		flags = SWDIV_CALC_L4;
+		flags = LINDIVERT_CALC_L4;
 	}
 	else if (plan.mode == "dst")
 	{
 		std::memcpy(&out[16], &plan.to_ip, 4);
-		flags = SWDIV_CALC_IP | SWDIV_CALC_L4;
+		flags = LINDIVERT_CALC_IP | LINDIVERT_CALC_L4;
 	}
 	else if (plan.mode == "bad")
 	{
@@ -1436,13 +1436,13 @@ struct HoldState
 {
 	int									   fd = -1;
 	std::deque<Pending>					   pending;	 // in due order because the delay is constant
-	std::vector<swdiv_verdict>			   batch;
+	std::vector<lindivert_verdict>			   batch;
 	std::deque<std::vector<unsigned char>> batch_data;	// the bytes the RESUME_MOD items of `batch` point to
 	uint64_t							   seen = 0, resumed = 0, dropped = 0, enoent = 0, errors = 0, injected = 0, inject_errors = 0;
 
 	void add_resume(uint64_t id, std::vector<unsigned char>&& bytes, uint32_t flags)
 	{
-		swdiv_verdict v = make_verdict(id, bytes.empty() ? SWDIV_V_RESUME : SWDIV_V_RESUME_MOD);
+		lindivert_verdict v = make_verdict(id, bytes.empty() ? LINDIVERT_V_RESUME : LINDIVERT_V_RESUME_MOD);
 		if (!bytes.empty())
 		{
 			batch_data.push_back(std::move(bytes));
@@ -1459,8 +1459,8 @@ void flush_verdicts(HoldState& hold, Samples* send = nullptr)
 	size_t offset = 0;
 	while (offset < hold.batch.size())
 	{
-		const size_t	   count = std::min<size_t>(SWDIV_MAX_VERDICTS, hold.batch.size() - offset);
-		swdiv_verdict_args args	 = {};
+		const size_t	   count = std::min<size_t>(LINDIVERT_MAX_VERDICTS, hold.batch.size() - offset);
+		lindivert_verdict_args args	 = {};
 		args.items				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(hold.batch.data() + offset));
 		args.count				 = static_cast<__u32>(count);
 		const uint64_t before	 = now_ns();
@@ -1475,9 +1475,9 @@ void flush_verdicts(HoldState& hold, Samples* send = nullptr)
 		{
 			for (size_t i = 0; i < count; ++i)
 			{
-				const swdiv_verdict& verdict = hold.batch[offset + i];
+				const lindivert_verdict& verdict = hold.batch[offset + i];
 				if (verdict.status == 0)
-					(verdict.verdict == SWDIV_V_DROP ? hold.dropped : hold.resumed)++;
+					(verdict.verdict == LINDIVERT_V_DROP ? hold.dropped : hold.resumed)++;
 				else if (verdict.status == EINVAL)
 					++hold.errors;
 				else if (verdict.status == ENOENT)
@@ -1493,7 +1493,7 @@ void flush_verdicts(HoldState& hold, Samples* send = nullptr)
 }
 
 // The ring: poll() to sleep, then drain everything that is published. With `hold` the packets are stolen and every one gets a verdict.
-int sniff_swdiv(const Args& args, bool hold_mode)
+int sniff_lindivert(const Args& args, bool hold_mode)
 {
 	const long delay_ms	  = args.num("--delay-ms", "0");
 	const long drop_every = args.num("--drop-every", "0");
@@ -1519,10 +1519,10 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 		std::fprintf(stderr, "swbench: lindivert ABI mismatch (module %u, tool %d)\n", version, LINDIVERT_ABI_VERSION);
 		return 1;
 	}
-	swdiv_open_args open_args = {};
+	lindivert_open_args open_args = {};
 	open_args.slots			  = static_cast<__u32>(slots);
 	open_args.slot_bytes	  = static_cast<__u32>(snap + LINDIVERT_SLOT_HDR_BYTES);
-	open_args.flags			  = hold_mode ? SWDIV_OPEN_HOLD : 0;
+	open_args.flags			  = hold_mode ? LINDIVERT_OPEN_HOLD : 0;
 	open_args.priority		  = static_cast<__s32>(args.num("--prio", "0"));
 	if (ioctl(fd, LINDIVERT_IOC_OPEN, &open_args) < 0)
 		die("LINDIVERT_IOC_OPEN");
@@ -1546,7 +1546,7 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 	}
 	else
 	{
-		swdiv_tuple tuple = {};
+		lindivert_tuple tuple = {};
 		tuple.proto		  = args.get("--proto", "udp") == "tcp" ? IPPROTO_TCP : IPPROTO_UDP;
 		tuple.dport		  = htons(static_cast<uint16_t>(port));
 		if (ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple) < 0)
@@ -1556,8 +1556,8 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 	uint64_t   swap_at = 0;
 	bool	   swapped = filter2.empty();
 
-	swdiv_ring_view view;
-	swdiv_ring_view_init(&view, data, open_args.hdr_bytes, static_cast<swdiv_cons*>(cons));
+	lindivert_ring_view view;
+	lindivert_ring_view_init(&view, data, open_args.hdr_bytes, static_cast<lindivert_cons*>(cons));
 	install_signals();
 	if (ioctl(fd, LINDIVERT_IOC_START) < 0)
 		die("LINDIVERT_IOC_START");
@@ -1575,31 +1575,31 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 			if (!install_filter(fd, filter2))
 				std::fprintf(stderr, "swbench: the replacement filter was refused\n");
 		}
-		const __u32 avail = swdiv_ring_avail(&view);
+		const __u32 avail = lindivert_ring_avail(&view);
 		if (avail != 0)
 		{
 			volatile unsigned char sink = 0;
 			const uint64_t		   now	= now_ns();
 			for (__u32 i = 0; i < avail; ++i)
 			{
-				const swdiv_slot_hdr* slot = swdiv_ring_slot(&view, i);
+				const lindivert_slot_hdr* slot = lindivert_ring_slot(&view, i);
 				result.bytes += slot->len;
-				sink = sink + swdiv_slot_data(slot)[0];	 // touch the packet like a real consumer would
+				sink = sink + lindivert_slot_data(slot)[0];	 // touch the packet like a real consumer would
 				uint64_t stamp;
-				if (stamp_of_ip(swdiv_slot_data(slot), slot->caplen, stamp))
+				if (stamp_of_ip(lindivert_slot_data(slot), slot->caplen, stamp))
 					result.cap.add(stamp, now);
-				if (!hold_mode || !(slot->flags & SWDIV_SLOT_F_HELD))
+				if (!hold_mode || !(slot->flags & LINDIVERT_SLOT_F_HELD))
 					continue;
 				++hold.seen;
 				if (twin && slot->caplen == slot->len)
 				{
-					std::vector<unsigned char> copy = build_twin(swdiv_slot_data(slot), slot->len);
+					std::vector<unsigned char> copy = build_twin(lindivert_slot_data(slot), slot->len);
 					if (!copy.empty())
 					{
-						swdiv_inject_args inject = {};
+						lindivert_inject_args inject = {};
 						inject.data				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(copy.data()));
 						inject.len				 = static_cast<__u32>(copy.size());
-						inject.flags			 = SWDIV_CALC_IP | SWDIV_CALC_L4;
+						inject.flags			 = LINDIVERT_CALC_IP | LINDIVERT_CALC_L4;
 						inject.ifindex			 = inject_if;
 						(ioctl(fd, LINDIVERT_IOC_INJECT, &inject) == 0 ? hold.injected : hold.inject_errors)++;
 					}
@@ -1607,9 +1607,9 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 				uint32_t				   flags = 0;
 				std::vector<unsigned char> bytes;
 				if (slot->caplen == slot->len)
-					bytes = build_modified(swdiv_slot_data(slot), slot->len, plan, flags);
+					bytes = build_modified(lindivert_slot_data(slot), slot->len, plan, flags);
 				if (drop_every > 0 && hold.seen % static_cast<uint64_t>(drop_every) == 0)
-					hold.batch.push_back(make_verdict(slot->id, SWDIV_V_DROP));
+					hold.batch.push_back(make_verdict(slot->id, LINDIVERT_V_DROP));
 				else if (delay_ms == 0)
 				{
 					hold.add_resume(slot->id, std::move(bytes), flags);
@@ -1622,7 +1622,7 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 			}
 			(void)sink;
 			result.captured += avail;
-			swdiv_ring_release(&view, avail);
+			lindivert_ring_release(&view, avail);
 		}
 		int timeout_ms = 100;
 		if (hold_mode)
@@ -1649,13 +1649,13 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 		}
 	}
 	// Whatever is still published counts as captured
-	const __u32 rest = swdiv_ring_avail(&view);
+	const __u32 rest = lindivert_ring_avail(&view);
 	result.captured += rest;
-	swdiv_ring_release(&view, rest);
+	lindivert_ring_release(&view, rest);
 
 	// Stop first: it resumes whatever is still held, which the statistics then show as `flushed`
 	ioctl(fd, LINDIVERT_IOC_STOP);
-	swdiv_stats stats = {};
+	lindivert_abi_stats stats = {};
 	ioctl(fd, LINDIVERT_IOC_STATS, &stats);
 	result.dropped = stats.dropped_full;
 	result.wakeups = stats.wakeups;
@@ -1780,13 +1780,13 @@ int sniff_afpacket(const Args& args)
 	return 0;
 }
 
-// What the kernel does for SWDIV_CALC_*, done in user space: NFQUEUE hands back exactly the bytes it is given, so this is what an
+// What the kernel does for LINDIVERT_CALC_*, done in user space: NFQUEUE hands back exactly the bytes it is given, so this is what an
 // NFQUEUE-based engine has to do for every packet it changes (lagsw does it with calc_checksums()).
 void calc_checksums_user(std::vector<unsigned char>& p, uint32_t flags)
 {
 	const size_t ihl  = static_cast<size_t>(p[0] & 0x0F) * 4;
 	const size_t ulen = p.size() - ihl;
-	if ((flags & SWDIV_CALC_L4) && p[9] == 17 && ulen >= 8)
+	if ((flags & LINDIVERT_CALC_L4) && p[9] == 17 && ulen >= 8)
 	{
 		p[ihl + 6] = p[ihl + 7] = 0;
 		uint32_t sum			= sum16(p.data() + 12, 8, 0) + 17 + static_cast<uint32_t>(ulen);
@@ -1797,7 +1797,7 @@ void calc_checksums_user(std::vector<unsigned char>& p, uint32_t flags)
 		p[ihl + 6] = static_cast<unsigned char>(csum >> 8);
 		p[ihl + 7] = static_cast<unsigned char>(csum);
 	}
-	if (flags & SWDIV_CALC_IP)
+	if (flags & LINDIVERT_CALC_IP)
 	{
 		p[10] = p[11]		= 0;
 		const uint16_t csum = static_cast<uint16_t>(~fold(sum16(p.data(), ihl, 0)));
@@ -1845,7 +1845,7 @@ int nfq_callback(nfq_q_handle* queue, nfgenmsg*, nfq_data* packet, void* data)
 		std::vector<unsigned char> bytes = build_modified(payload, static_cast<uint32_t>(length), state->plan, flags);
 		if (!bytes.empty())
 		{
-			calc_checksums_user(bytes, flags | SWDIV_CALC_IP);	// an NFQUEUE engine recomputes both, whatever it changed
+			calc_checksums_user(bytes, flags | LINDIVERT_CALC_IP);	// an NFQUEUE engine recomputes both, whatever it changed
 			return nfq_set_verdict(queue, id, NF_ACCEPT, static_cast<uint32_t>(bytes.size()), bytes.data());
 		}
 	}
@@ -1947,10 +1947,10 @@ int sniff_nfq(const Args& args, bool hold_mode)
 int run_sniff(const Args& args)
 {
 	const std::string mode = args.get("--mode");
-	if (mode == "swdiv")
-		return sniff_swdiv(args, false);
-	if (mode == "swdiv-hold")
-		return sniff_swdiv(args, true);
+	if (mode == "lindivert")
+		return sniff_lindivert(args, false);
+	if (mode == "lindivert-hold")
+		return sniff_lindivert(args, true);
 	if (mode == "afpacket")
 		return sniff_afpacket(args);
 	if (mode == "nfq")

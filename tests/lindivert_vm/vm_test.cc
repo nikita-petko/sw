@@ -14,9 +14,9 @@ using namespace vmtest;
 
 namespace {
 
-swdiv_insn I(uint16_t op, uint16_t src = 0, uint32_t a = 0, uint32_t b = 0, uint16_t fail = 0, uint16_t k = 0)
+lindivert_insn I(uint16_t op, uint16_t src = 0, uint32_t a = 0, uint32_t b = 0, uint16_t fail = 0, uint16_t k = 0)
 {
-	swdiv_insn insn = {};
+	lindivert_insn insn = {};
 	insn.op			= op;
 	insn.src		= src;
 	insn.a			= a;
@@ -25,12 +25,12 @@ swdiv_insn I(uint16_t op, uint16_t src = 0, uint32_t a = 0, uint32_t b = 0, uint
 	insn.k			= k;
 	return insn;
 }
-swdiv_insn ACCEPT()
+lindivert_insn ACCEPT()
 {
-	return I(SWDIV_OP_ACCEPT);
+	return I(LINDIVERT_OP_ACCEPT);
 }
 
-lindivertf::Program program(std::vector<swdiv_insn> insns, std::vector<lindivertf::SetData> sets = {})
+lindivertf::Program program(std::vector<lindivert_insn> insns, std::vector<lindivertf::SetData> sets = {})
 {
 	lindivertf::Program p;
 	p.insns = std::move(insns);
@@ -68,23 +68,23 @@ Bytes tcp(uint32_t sport, uint32_t dport, uint8_t flags = 0x10, size_t payload =
 void test_comparisons()
 {
 	const Bytes p = udp(1000, 9000);
-	for (const auto& [op, a, expected] : std::vector<std::tuple<uint16_t, uint32_t, bool>>{{SWDIV_OP_EQ, 9000, true},
-																						   {SWDIV_OP_EQ, 9001, false},
-																						   {SWDIV_OP_NE, 9001, true},
-																						   {SWDIV_OP_NE, 9000, false},
-																						   {SWDIV_OP_LT, 9001, true},
-																						   {SWDIV_OP_LT, 9000, false},
-																						   {SWDIV_OP_LE, 9000, true},
-																						   {SWDIV_OP_LE, 8999, false},
-																						   {SWDIV_OP_GT, 8999, true},
-																						   {SWDIV_OP_GT, 9000, false},
-																						   {SWDIV_OP_GE, 9000, true},
-																						   {SWDIV_OP_GE, 9001, false}})
-		CHECK(run(program({I(op, SWDIV_SRC_UDP_DPORT, a, 0, 2), ACCEPT()}), p) == expected);
-	CHECK(run(program({I(SWDIV_OP_RANGE, SWDIV_SRC_UDP_DPORT, 8000, 9000, 2), ACCEPT()}), p));
-	CHECK(!run(program({I(SWDIV_OP_RANGE, SWDIV_SRC_UDP_DPORT, 8000, 8999, 2), ACCEPT()}), p));
-	CHECK(run(program({I(SWDIV_OP_MASK_EQ, SWDIV_SRC_UDP_DPORT, 0xFF00, 0x2300, 2), ACCEPT()}), p));  // 9000 = 0x2328
-	CHECK(!run(program({I(SWDIV_OP_MASK_EQ, SWDIV_SRC_UDP_DPORT, 0xFF00, 0x2400, 2), ACCEPT()}), p));
+	for (const auto& [op, a, expected] : std::vector<std::tuple<uint16_t, uint32_t, bool>>{{LINDIVERT_OP_EQ, 9000, true},
+																						   {LINDIVERT_OP_EQ, 9001, false},
+																						   {LINDIVERT_OP_NE, 9001, true},
+																						   {LINDIVERT_OP_NE, 9000, false},
+																						   {LINDIVERT_OP_LT, 9001, true},
+																						   {LINDIVERT_OP_LT, 9000, false},
+																						   {LINDIVERT_OP_LE, 9000, true},
+																						   {LINDIVERT_OP_LE, 8999, false},
+																						   {LINDIVERT_OP_GT, 8999, true},
+																						   {LINDIVERT_OP_GT, 9000, false},
+																						   {LINDIVERT_OP_GE, 9000, true},
+																						   {LINDIVERT_OP_GE, 9001, false}})
+		CHECK(run(program({I(op, LINDIVERT_SRC_UDP_DPORT, a, 0, 2), ACCEPT()}), p) == expected);
+	CHECK(run(program({I(LINDIVERT_OP_RANGE, LINDIVERT_SRC_UDP_DPORT, 8000, 9000, 2), ACCEPT()}), p));
+	CHECK(!run(program({I(LINDIVERT_OP_RANGE, LINDIVERT_SRC_UDP_DPORT, 8000, 8999, 2), ACCEPT()}), p));
+	CHECK(run(program({I(LINDIVERT_OP_MASK_EQ, LINDIVERT_SRC_UDP_DPORT, 0xFF00, 0x2300, 2), ACCEPT()}), p));  // 9000 = 0x2328
+	CHECK(!run(program({I(LINDIVERT_OP_MASK_EQ, LINDIVERT_SRC_UDP_DPORT, 0xFF00, 0x2400, 2), ACCEPT()}), p));
 }
 
 void test_a_program_with_no_instructions_matches_nothing_and_accept_matches_everything()
@@ -97,10 +97,10 @@ void test_a_program_with_no_instructions_matches_nothing_and_accept_matches_ever
 void test_clauses_fall_through_to_the_next()
 {
 	// (udp.DstPort == 53) or (udp.DstPort == 9000 and udp.SrcPort == 1000)
-	const lindivertf::Program p = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 53, 0, 2),
+	const lindivertf::Program p = program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_DPORT, 53, 0, 2),
 									  ACCEPT(),
-									  I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 9000, 0, 5),
-									  I(SWDIV_OP_EQ, SWDIV_SRC_UDP_SPORT, 1000, 0, 5),
+									  I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_DPORT, 9000, 0, 5),
+									  I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_SPORT, 1000, 0, 5),
 									  ACCEPT()});
 	CHECK(run(p, udp(7, 53)));
 	CHECK(run(p, udp(1000, 9000)));
@@ -110,7 +110,7 @@ void test_clauses_fall_through_to_the_next()
 
 void test_fields_of_another_protocol_are_absent_even_for_not_equal()
 {
-	const lindivertf::Program ne = program({I(SWDIV_OP_NE, SWDIV_SRC_TCP_DPORT, 80, 0, 2), ACCEPT()});
+	const lindivertf::Program ne = program({I(LINDIVERT_OP_NE, LINDIVERT_SRC_TCP_DPORT, 80, 0, 2), ACCEPT()});
 	CHECK(run(ne, tcp(1, 81)));
 	CHECK(!run(ne, tcp(1, 80)));
 	CHECK(!run(ne, udp(1, 81)));  // absent, not "not 80"
@@ -125,7 +125,7 @@ void test_a_later_fragment_has_no_ports_and_a_first_fragment_does()
 	s.proto = 17;
 	s.dport = 9000;
 	s.payload.assign(40, 'x');
-	const lindivertf::Program p = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 9000, 0, 2), ACCEPT()});
+	const lindivertf::Program p = program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_DPORT, 9000, 0, 2), ACCEPT()});
 	CHECK(run(p, build(s)));
 	s.frag = 0x2000;  // more fragments, offset 0: the first fragment
 	CHECK(run(p, build(s)));
@@ -136,11 +136,11 @@ void test_a_later_fragment_has_no_ports_and_a_first_fragment_does()
 void test_truncated_headers_make_fields_absent_instead_of_reading_past_them()
 {
 	Bytes				 p	   = udp(1000, 9000, 0);  // 28 bytes
-	const lindivertf::Program ports = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 9000, 0, 2), ACCEPT()});
+	const lindivertf::Program ports = program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_DPORT, 9000, 0, 2), ACCEPT()});
 	CHECK(run(ports, p));
 	p.resize(23);  // the ports end at byte 24
 	CHECK(!run(ports, p));
-	const lindivertf::Program flags = program({I(SWDIV_OP_MASK_EQ, SWDIV_SRC_TCP_FLAGS, 0x10, 0x10, 2), ACCEPT()});
+	const lindivertf::Program flags = program({I(LINDIVERT_OP_MASK_EQ, LINDIVERT_SRC_TCP_FLAGS, 0x10, 0x10, 2), ACCEPT()});
 	Bytes				 t	   = tcp(1, 2, 0x10, 0);
 	CHECK(run(flags, t));
 	t.resize(33);  // flags are byte 33 of a 20-byte-header packet
@@ -152,7 +152,7 @@ void test_a_wrong_total_length_hides_what_is_beyond_it()
 	// Bytes after the IP total length are padding
 	Bytes p = udp(1000, 9000, 0);
 	p.resize(60, 0xAA);
-	const lindivertf::Program raw = program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 0xAA, 0, 2, 40), ACCEPT()});
+	const lindivertf::Program raw = program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_RAW_BYTE, 0xAA, 0, 2, 40), ACCEPT()});
 	CHECK(!run(raw, p));
 	put16(p, 2, 60);
 	CHECK(run(raw, p));
@@ -164,21 +164,21 @@ void test_payload_bytes_and_lengths()
 	s.proto		  = 17;
 	s.payload	  = {'a', 'b', 'c', 'd'};
 	const Bytes u = build(s);
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_PAYLOAD_BYTE, 'c', 0, 2, 2), ACCEPT()}), u));
-	CHECK(!run(program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_PAYLOAD_BYTE, 'x', 0, 2, 4), ACCEPT()}), u));	// byte 4 does not exist
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_PAYLOAD_LEN, 4, 0, 2), ACCEPT()}), u));
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_PAYLOAD_BYTE, 'c', 0, 2, 2), ACCEPT()}), u));
+	CHECK(!run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_PAYLOAD_BYTE, 'x', 0, 2, 4), ACCEPT()}), u));	// byte 4 does not exist
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_PAYLOAD_LEN, 4, 0, 2), ACCEPT()}), u));
 	s.proto		  = 6;
 	s.tcp_doff	  = 6;
 	const Bytes t = build(s);
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_TCP_PAYLOAD_BYTE, 'a', 0, 2, 0), ACCEPT()}), t));  // after a 24-byte header
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_TCP_PAYLOAD_LEN, 4, 0, 2), ACCEPT()}), t));
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_TCP_PAYLOAD_BYTE, 'a', 0, 2, 0), ACCEPT()}), t));  // after a 24-byte header
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_TCP_PAYLOAD_LEN, 4, 0, 2), ACCEPT()}), t));
 	// The prefix is 256 bytes: a payload byte beyond it is absent however long the packet is
 	PacketSpec big;
 	big.proto = 17;
 	big.payload.assign(400, 'z');
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_PAYLOAD_BYTE, 'z', 0, 2, 200), ACCEPT()}), build(big)));
-	CHECK(!run(program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_PAYLOAD_BYTE, 'z', 0, 2, 250), ACCEPT()}), build(big)));  // 28 + 250 > 256
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_PAYLOAD_LEN, 400, 0, 2), ACCEPT()}), build(big)));	// lengths come from the header
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_PAYLOAD_BYTE, 'z', 0, 2, 200), ACCEPT()}), build(big)));
+	CHECK(!run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_PAYLOAD_BYTE, 'z', 0, 2, 250), ACCEPT()}), build(big)));  // 28 + 250 > 256
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_UDP_PAYLOAD_LEN, 400, 0, 2), ACCEPT()}), build(big)));	// lengths come from the header
 }
 
 void test_meta_sources()
@@ -188,20 +188,20 @@ void test_meta_sources()
 	meta.out_ifindex = 9;
 	meta.mark		 = 0x40;
 	const Bytes p	 = udp(1, 2);
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_IN_IFINDEX, 7, 0, 2), ACCEPT()}), p, meta));
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_OUT_IFINDEX, 9, 0, 2), ACCEPT()}), p, meta));
-	CHECK(run(program({I(SWDIV_OP_MASK_EQ, SWDIV_SRC_MARK, 0x40, 0x40, 2), ACCEPT()}), p, meta));
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_OUTBOUND, 1, 0, 2), ACCEPT()}), p, meta));
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_PKT_LEN, static_cast<uint32_t>(p.size()), 0, 2), ACCEPT()}), p, meta));
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IN_IFINDEX, 7, 0, 2), ACCEPT()}), p, meta));
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_OUT_IFINDEX, 9, 0, 2), ACCEPT()}), p, meta));
+	CHECK(run(program({I(LINDIVERT_OP_MASK_EQ, LINDIVERT_SRC_MARK, 0x40, 0x40, 2), ACCEPT()}), p, meta));
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_OUTBOUND, 1, 0, 2), ACCEPT()}), p, meta));
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_PKT_LEN, static_cast<uint32_t>(p.size()), 0, 2), ACCEPT()}), p, meta));
 	// Meta tests do not need a packet at all
-	CHECK(run(program({I(SWDIV_OP_EQ, SWDIV_SRC_IN_IFINDEX, 7, 0, 2), ACCEPT()}), Bytes{}, meta));
+	CHECK(run(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IN_IFINDEX, 7, 0, 2), ACCEPT()}), Bytes{}, meta));
 }
 
 void test_sets()
 {
-	const lindivertf::SetData addrs{SWDIV_SET_IPV4, {0x0A0A0102, 0x0A0A0202, 0x0A0A0303}};
-	const lindivertf::SetData ports{SWDIV_SET_PORTS, {80, 80, 443, 443, 9000, 9100}};
-	const lindivertf::Program in_src = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, {addrs});
+	const lindivertf::SetData addrs{LINDIVERT_SET_IPV4, {0x0A0A0102, 0x0A0A0202, 0x0A0A0303}};
+	const lindivertf::SetData ports{LINDIVERT_SET_PORTS, {80, 80, 443, 443, 9000, 9100}};
+	const lindivertf::Program in_src = program({I(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, {addrs});
 	CHECK(lindivertf::verify_program(in_src).empty());
 	PacketSpec s;
 	for (uint32_t addr : {0x0A0A0101u, 0x0A0A0102u, 0x0A0A0202u, 0x0A0A0303u, 0x0A0A0304u, 0u, 0xFFFFFFFFu})
@@ -209,12 +209,12 @@ void test_sets()
 		s.src = addr;
 		CHECK(run(in_src, build(s)) == (addr == 0x0A0A0102 || addr == 0x0A0A0202 || addr == 0x0A0A0303));
 	}
-	const lindivertf::Program not_in = program({I(SWDIV_OP_NOT_IN_SET, SWDIV_SRC_IP_DST, 0, 0, 2), ACCEPT()}, {addrs});
+	const lindivertf::Program not_in = program({I(LINDIVERT_OP_NOT_IN_SET, LINDIVERT_SRC_IP_DST, 0, 0, 2), ACCEPT()}, {addrs});
 	s.dst						= 0x0A0A0102;
 	CHECK(!run(not_in, build(s)));
 	s.dst = 0x0A0A0105;
 	CHECK(run(not_in, build(s)));
-	const lindivertf::Program port_set = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, {ports});
+	const lindivertf::Program port_set = program({I(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, {ports});
 	CHECK(lindivertf::verify_program(port_set).empty());
 	for (uint32_t port : {79u, 80u, 81u, 442u, 443u, 444u, 8999u, 9000u, 9050u, 9100u, 9101u, 0u, 65535u})
 	{
@@ -223,7 +223,7 @@ void test_sets()
 	}
 	CHECK(!run(port_set, tcp(1, 80)));	// a UDP port set says nothing about TCP
 	// A set test of an absent field fails even for NOT_IN_SET
-	CHECK(!run(program({I(SWDIV_OP_NOT_IN_SET, SWDIV_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, {ports}), tcp(1, 80)));
+	CHECK(!run(program({I(LINDIVERT_OP_NOT_IN_SET, LINDIVERT_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, {ports}), tcp(1, 80)));
 }
 
 void test_the_set_search_agrees_with_a_linear_scan()
@@ -232,12 +232,12 @@ void test_the_set_search_agrees_with_a_linear_scan()
 	for (int round = 0; round < 200; ++round)
 	{
 		lindivertf::SetData set;
-		set.kind = SWDIV_SET_IPV4;
+		set.kind = LINDIVERT_SET_IPV4;
 		for (uint32_t i = 0, n = rng.below(70); i < n; ++i)
 			set.elems.push_back(rng.below(300));
 		std::sort(set.elems.begin(), set.elems.end());
 		set.elems.erase(std::unique(set.elems.begin(), set.elems.end()), set.elems.end());
-		const lindivertf::Program p = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, {set});
+		const lindivertf::Program p = program({I(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, {set});
 		CHECK(lindivertf::verify_program(p).empty());
 		PacketSpec s;
 		for (uint32_t v = 0; v < 310; ++v)
@@ -250,61 +250,61 @@ void test_the_set_search_agrees_with_a_linear_scan()
 
 void test_the_verifier_refuses_what_it_must()
 {
-	const std::vector<lindivertf::SetData> one_set{{SWDIV_SET_IPV4, {1, 2, 3}}};
-	CHECK(lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 2), ACCEPT()})).empty());
+	const std::vector<lindivertf::SetData> one_set{{LINDIVERT_SET_IPV4, {1, 2, 3}}};
+	CHECK(lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 6, 0, 2), ACCEPT()})).empty());
 	// a jump that does not go forward
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 0), ACCEPT()})).empty());
-	CHECK(!lindivertf::verify_program(program({ACCEPT(), I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 6, 0, 0), ACCEPT()})).empty());
+	CHECK(!lindivertf::verify_program(program({ACCEPT(), I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 6, 0, 1)})).empty());
 	// a jump past the end
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 3), ACCEPT()})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 6, 0, 3), ACCEPT()})).empty());
 	// unknown operation, unknown source
-	CHECK(!lindivertf::verify_program(program({I(0, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
-	CHECK(!lindivertf::verify_program(program({I(12, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, 99, 6, 0, 1)})).empty());
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, 0, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(0, LINDIVERT_SRC_IP_PROTO, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(12, LINDIVERT_SRC_IP_PROTO, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, 99, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, 0, 6, 0, 1)})).empty());
 	// a read offset beyond the prefix; an offset where none is allowed
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 6, 0, 1, 256)})).empty());
-	CHECK(lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 6, 0, 1, 255)})).empty());
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 1, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_RAW_BYTE, 6, 0, 1, 256)})).empty());
+	CHECK(lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_RAW_BYTE, 6, 0, 1, 255)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 6, 0, 1, 1)})).empty());
 	// an empty range, nonzero b where it means nothing, a nonzero ACCEPT
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_RANGE, SWDIV_SRC_IP_TTL, 9, 8, 1)})).empty());
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_TTL, 9, 1, 1)})).empty());
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_ACCEPT, SWDIV_SRC_IP_TTL)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_RANGE, LINDIVERT_SRC_IP_TTL, 9, 8, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_TTL, 9, 1, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_ACCEPT, LINDIVERT_SRC_IP_TTL)})).empty());
 	// sets: a number that does not exist, a set of the wrong kind for the field, unsorted elements, duplicates, overlapping ranges
-	CHECK(lindivertf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, one_set)).empty());
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 1, 0, 2), ACCEPT()}, one_set)).empty());
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, one_set)).empty());
-	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_TTL, 0, 0, 2), ACCEPT()}, one_set)).empty());
-	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_IPV4, {2, 1}}})).empty());
-	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_IPV4, {1, 1}}})).empty());
-	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 20, 20, 30}}})).empty());
-	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_PORTS, {30, 20}}})).empty());
-	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 70000}}})).empty());
+	CHECK(lindivertf::verify_program(program({I(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, one_set)).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_IP_SRC, 1, 0, 2), ACCEPT()}, one_set)).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, one_set)).empty());
+	CHECK(!lindivertf::verify_program(program({I(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_IP_TTL, 0, 0, 2), ACCEPT()}, one_set)).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{LINDIVERT_SET_IPV4, {2, 1}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{LINDIVERT_SET_IPV4, {1, 1}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{LINDIVERT_SET_PORTS, {10, 20, 20, 30}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{LINDIVERT_SET_PORTS, {30, 20}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{LINDIVERT_SET_PORTS, {10, 70000}}})).empty());
 	CHECK(!lindivertf::verify_program(program({}, {{99, {1}}})).empty());
-	CHECK(lindivertf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 20, 21, 30}}})).empty());
+	CHECK(lindivertf::verify_program(program({}, {{LINDIVERT_SET_PORTS, {10, 20, 21, 30}}})).empty());
 	// size limits
-	std::vector<swdiv_insn> big(SWDIV_MAX_INSNS, ACCEPT());
+	std::vector<lindivert_insn> big(LINDIVERT_MAX_INSNS, ACCEPT());
 	CHECK(lindivertf::verify_program(program(big)).empty());
 	big.push_back(ACCEPT());
 	CHECK(!lindivertf::verify_program(program(big)).empty());
-	std::vector<lindivertf::SetData> sets(SWDIV_MAX_SETS + 1, lindivertf::SetData{SWDIV_SET_IPV4, {1}});
+	std::vector<lindivertf::SetData> sets(LINDIVERT_MAX_SETS + 1, lindivertf::SetData{LINDIVERT_SET_IPV4, {1}});
 	CHECK(!lindivertf::verify_program(program({}, sets)).empty());
 }
 
 void test_the_interpreter_stops_even_if_the_verifier_was_bypassed()
 {
 	// A backward jump must not loop: the interpreter refuses to follow it
-	const lindivertf::Program loop = program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 0)});
+	const lindivertf::Program loop = program({I(LINDIVERT_OP_EQ, LINDIVERT_SRC_IP_PROTO, 6, 0, 0)});
 	CHECK(!run(loop, tcp(1, 2)));
 	// A set that does not exist
-	CHECK(!run(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 5, 0, 2), ACCEPT()}), tcp(1, 2)));
+	CHECK(!run(program({I(LINDIVERT_OP_IN_SET, LINDIVERT_SRC_IP_SRC, 5, 0, 2), ACCEPT()}), tcp(1, 2)));
 }
 
 void test_the_compiler_output_has_the_expected_shape()
 {
 	lindivertf::Program p;
 	CHECK(compiles("true", p));
-	CHECK(p.insns.size() == 1 && p.insns[0].op == SWDIV_OP_ACCEPT);
+	CHECK(p.insns.size() == 1 && p.insns[0].op == LINDIVERT_OP_ACCEPT);
 	CHECK(compiles("", p));
 	CHECK(p.insns.size() == 1);
 	CHECK(compiles("false", p));
@@ -312,15 +312,15 @@ void test_the_compiler_output_has_the_expected_shape()
 
 	CHECK(compiles("udp.DstPort == 9000", p));
 	CHECK(p.insns.size() == 3);	 // protocol, port, accept
-	CHECK(p.insns[0].op == SWDIV_OP_EQ && p.insns[0].src == SWDIV_SRC_IP_PROTO && p.insns[0].a == 17);
-	CHECK(p.insns[1].op == SWDIV_OP_EQ && p.insns[1].src == SWDIV_SRC_UDP_DPORT && p.insns[1].a == 9000);
+	CHECK(p.insns[0].op == LINDIVERT_OP_EQ && p.insns[0].src == LINDIVERT_SRC_IP_PROTO && p.insns[0].a == 17);
+	CHECK(p.insns[1].op == LINDIVERT_OP_EQ && p.insns[1].src == LINDIVERT_SRC_UDP_DPORT && p.insns[1].a == 9000);
 	CHECK(p.insns[0].fail == 3 && p.insns[1].fail == 3);
 	CHECK(lindivertf::verify_program(p).empty());
 
 	// A server list is one sorted set, not one test per address
 	CHECK(compiles("ip.DstAddr == 10.0.0.3 or ip.DstAddr == 10.0.0.1 or ip.DstAddr == 10.0.0.2 or ip.DstAddr == 10.0.0.1", p));
 	CHECK(p.sets.size() == 1 && p.sets[0].elems == (std::vector<uint32_t>{0x0A000001, 0x0A000002, 0x0A000003}));
-	CHECK(p.insns.size() == 2 && p.insns[0].op == SWDIV_OP_IN_SET);
+	CHECK(p.insns.size() == 2 && p.insns[0].op == LINDIVERT_OP_IN_SET);
 
 	// "either" splits into two clauses; both use the same set
 	CHECK(compiles("ip.Addr == 10.0.0.1 or ip.Addr == 10.0.0.2", p));
@@ -328,18 +328,18 @@ void test_the_compiler_output_has_the_expected_shape()
 
 	// A single address is a plain comparison; a negated list is NOT_IN_SET
 	CHECK(compiles("ip.SrcAddr != 10.0.0.1", p));
-	CHECK(p.insns[0].op == SWDIV_OP_NE && p.sets.empty());
+	CHECK(p.insns[0].op == LINDIVERT_OP_NE && p.sets.empty());
 	CHECK(compiles("ip.SrcAddr != 10.0.0.1 and ip.SrcAddr != 10.0.0.2", p));
 	CHECK(lindivertf::verify_program(p).empty());
 
 	// An interface matches either side on the forward path
 	CHECK(compiles("ifIdx == 4", p));
-	CHECK(p.insns.size() == 4 && p.insns[0].src == SWDIV_SRC_IN_IFINDEX && p.insns[2].src == SWDIV_SRC_OUT_IFINDEX);
+	CHECK(p.insns.size() == 4 && p.insns[0].src == LINDIVERT_SRC_IN_IFINDEX && p.insns[2].src == LINDIVERT_SRC_OUT_IFINDEX);
 	// tcp flags
 	CHECK(compiles("tcp.Syn and tcp.Ack == 0", p));
 	bool saw_set = false, saw_clear = false;
-	for (const swdiv_insn& insn : p.insns)
-		if (insn.op == SWDIV_OP_MASK_EQ)
+	for (const lindivert_insn& insn : p.insns)
+		if (insn.op == LINDIVERT_OP_MASK_EQ)
 			(insn.b ? saw_set : saw_clear) = true;
 	CHECK(saw_set && saw_clear);
 	// the nfqueue front end's rules about what is valid are the same: errors name a position
@@ -370,26 +370,26 @@ void test_programs_for_several_hooks_test_the_hook_they_run_at()
 
 	// Local traffic is two hooks, forwarded traffic one, "both" all three
 	CHECK(compile("udp.DstPort == 9000", false, false, p));
-	CHECK(p.layers == (SWDIV_OPEN_LOCAL_IN | SWDIV_OPEN_LOCAL_OUT));
+	CHECK(p.layers == (LINDIVERT_OPEN_LOCAL_IN | LINDIVERT_OPEN_LOCAL_OUT));
 	CHECK(lindivertf::verify_program(p).empty());
 	CHECK(at(p, udp(1, 9000), in) && at(p, udp(1, 9000), out) && !at(p, udp(1, 9001), out) && !at(p, udp(1, 9001), in));
 	CHECK(!at(p, udp(1, 9000), fwd));  // a forwarded packet is not this program's business
 	CHECK(compile("udp.DstPort == 9000", true, false, p));
-	CHECK(p.layers == SWDIV_OPEN_FORWARD);
+	CHECK(p.layers == LINDIVERT_OPEN_FORWARD);
 	CHECK(at(p, udp(1, 9000), fwd));
 	CHECK(compile("udp.DstPort == 9000", false, true, p));
-	CHECK(p.layers == (SWDIV_OPEN_LOCAL_IN | SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_FORWARD));
+	CHECK(p.layers == (LINDIVERT_OPEN_LOCAL_IN | LINDIVERT_OPEN_LOCAL_OUT | LINDIVERT_OPEN_FORWARD));
 	CHECK(at(p, udp(1, 9000), in) && at(p, udp(1, 9000), fwd) && at(p, udp(1, 9000), out));
 
 	// "outbound" and "inbound" narrow the layers (nothing is registered that could not match) and need no hook test
 	CHECK(compile("outbound and udp.DstPort == 9000", false, false, p));
-	CHECK(p.layers == SWDIV_OPEN_LOCAL_OUT);
-	for (const swdiv_insn& insn : p.insns)
-		CHECK(insn.src != SWDIV_SRC_HOOK);
+	CHECK(p.layers == LINDIVERT_OPEN_LOCAL_OUT);
+	for (const lindivert_insn& insn : p.insns)
+		CHECK(insn.src != LINDIVERT_SRC_HOOK);
 	CHECK(compile("inbound and udp.DstPort == 9000", false, false, p));
-	CHECK(p.layers == SWDIV_OPEN_LOCAL_IN);
+	CHECK(p.layers == LINDIVERT_OPEN_LOCAL_IN);
 	CHECK(compile("outbound and udp.DstPort == 9000", false, true, p));
-	CHECK(p.layers == (SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_FORWARD));
+	CHECK(p.layers == (LINDIVERT_OPEN_LOCAL_OUT | LINDIVERT_OPEN_FORWARD));
 	CHECK(at(p, udp(1, 9000), out) && at(p, udp(1, 9000), fwd) && !at(p, udp(1, 9000), in));
 
 	// An interface test follows the hook: the input interface where a packet arrives, the output interface where it leaves
@@ -481,88 +481,88 @@ void test_the_abi_is_the_one_that_was_declared_stable()
 	CHECK(LINDIVERT_ABI_VERSION == 1);
 	CHECK(std::string(LINDIVERT_DEVICE_NAME) == "lindivert");
 #define OFFSET(type, field, expected) CHECK(offsetof(type, field) == (expected))
-	OFFSET(swdiv_tuple, proto, 0);
-	OFFSET(swdiv_tuple, reserved, 1);
-	OFFSET(swdiv_tuple, saddr, 4);
-	OFFSET(swdiv_tuple, daddr, 8);
-	OFFSET(swdiv_tuple, sport, 12);
-	OFFSET(swdiv_tuple, dport, 14);
-	OFFSET(swdiv_open_args, slots, 0);
-	OFFSET(swdiv_open_args, slot_bytes, 4);
-	OFFSET(swdiv_open_args, flags, 8);
-	OFFSET(swdiv_open_args, priority, 12);
-	OFFSET(swdiv_open_args, data_bytes, 16);
-	OFFSET(swdiv_open_args, cons_offset, 24);
-	OFFSET(swdiv_open_args, hdr_bytes, 32);
-	OFFSET(swdiv_open_args, hold_ms, 36);
-	OFFSET(swdiv_open_args, max_held, 40);
-	OFFSET(swdiv_open_args, reserved3, 44);
-	OFFSET(swdiv_verdict, id, 0);
-	OFFSET(swdiv_verdict, verdict, 8);
-	OFFSET(swdiv_verdict, status, 12);
-	OFFSET(swdiv_verdict, data, 16);
-	OFFSET(swdiv_verdict, len, 24);
-	OFFSET(swdiv_verdict, flags, 28);
-	OFFSET(swdiv_verdict_args, items, 0);
-	OFFSET(swdiv_verdict_args, count, 8);
-	OFFSET(swdiv_verdict_args, reserved, 12);
-	OFFSET(swdiv_inject_args, data, 0);
-	OFFSET(swdiv_inject_args, len, 8);
-	OFFSET(swdiv_inject_args, flags, 12);
-	OFFSET(swdiv_inject_args, ifindex, 16);
-	OFFSET(swdiv_inject_args, reserved, 20);
-	OFFSET(swdiv_insn, op, 0);
-	OFFSET(swdiv_insn, fail, 2);
-	OFFSET(swdiv_insn, src, 4);
-	OFFSET(swdiv_insn, k, 6);
-	OFFSET(swdiv_insn, a, 8);
-	OFFSET(swdiv_insn, b, 12);
-	OFFSET(swdiv_set_desc, kind, 0);
-	OFFSET(swdiv_set_desc, n, 4);
-	OFFSET(swdiv_set_desc, elems, 8);
-	OFFSET(swdiv_program_args, insns, 0);
-	OFFSET(swdiv_program_args, n_insns, 8);
-	OFFSET(swdiv_program_args, n_sets, 12);
-	OFFSET(swdiv_program_args, sets, 16);
-	OFFSET(swdiv_program_args, reserved, 24);
-	OFFSET(swdiv_slot_hdr, timestamp_ns, 0);
-	OFFSET(swdiv_slot_hdr, id, 8);
-	OFFSET(swdiv_slot_hdr, len, 16);
-	OFFSET(swdiv_slot_hdr, caplen, 20);
-	OFFSET(swdiv_slot_hdr, ifindex_in, 24);
-	OFFSET(swdiv_slot_hdr, ifindex_out, 28);
-	OFFSET(swdiv_slot_hdr, flags, 32);
-	OFFSET(swdiv_slot_hdr, hook, 34);
-	OFFSET(swdiv_ring_hdr, abi, 0);
-	OFFSET(swdiv_ring_hdr, slots, 4);
-	OFFSET(swdiv_ring_hdr, slot_bytes, 8);
-	OFFSET(swdiv_ring_hdr, prod, 64);
+	OFFSET(lindivert_tuple, proto, 0);
+	OFFSET(lindivert_tuple, reserved, 1);
+	OFFSET(lindivert_tuple, saddr, 4);
+	OFFSET(lindivert_tuple, daddr, 8);
+	OFFSET(lindivert_tuple, sport, 12);
+	OFFSET(lindivert_tuple, dport, 14);
+	OFFSET(lindivert_open_args, slots, 0);
+	OFFSET(lindivert_open_args, slot_bytes, 4);
+	OFFSET(lindivert_open_args, flags, 8);
+	OFFSET(lindivert_open_args, priority, 12);
+	OFFSET(lindivert_open_args, data_bytes, 16);
+	OFFSET(lindivert_open_args, cons_offset, 24);
+	OFFSET(lindivert_open_args, hdr_bytes, 32);
+	OFFSET(lindivert_open_args, hold_ms, 36);
+	OFFSET(lindivert_open_args, max_held, 40);
+	OFFSET(lindivert_open_args, reserved3, 44);
+	OFFSET(lindivert_verdict, id, 0);
+	OFFSET(lindivert_verdict, verdict, 8);
+	OFFSET(lindivert_verdict, status, 12);
+	OFFSET(lindivert_verdict, data, 16);
+	OFFSET(lindivert_verdict, len, 24);
+	OFFSET(lindivert_verdict, flags, 28);
+	OFFSET(lindivert_verdict_args, items, 0);
+	OFFSET(lindivert_verdict_args, count, 8);
+	OFFSET(lindivert_verdict_args, reserved, 12);
+	OFFSET(lindivert_inject_args, data, 0);
+	OFFSET(lindivert_inject_args, len, 8);
+	OFFSET(lindivert_inject_args, flags, 12);
+	OFFSET(lindivert_inject_args, ifindex, 16);
+	OFFSET(lindivert_inject_args, reserved, 20);
+	OFFSET(lindivert_insn, op, 0);
+	OFFSET(lindivert_insn, fail, 2);
+	OFFSET(lindivert_insn, src, 4);
+	OFFSET(lindivert_insn, k, 6);
+	OFFSET(lindivert_insn, a, 8);
+	OFFSET(lindivert_insn, b, 12);
+	OFFSET(lindivert_set_desc, kind, 0);
+	OFFSET(lindivert_set_desc, n, 4);
+	OFFSET(lindivert_set_desc, elems, 8);
+	OFFSET(lindivert_program_args, insns, 0);
+	OFFSET(lindivert_program_args, n_insns, 8);
+	OFFSET(lindivert_program_args, n_sets, 12);
+	OFFSET(lindivert_program_args, sets, 16);
+	OFFSET(lindivert_program_args, reserved, 24);
+	OFFSET(lindivert_slot_hdr, timestamp_ns, 0);
+	OFFSET(lindivert_slot_hdr, id, 8);
+	OFFSET(lindivert_slot_hdr, len, 16);
+	OFFSET(lindivert_slot_hdr, caplen, 20);
+	OFFSET(lindivert_slot_hdr, ifindex_in, 24);
+	OFFSET(lindivert_slot_hdr, ifindex_out, 28);
+	OFFSET(lindivert_slot_hdr, flags, 32);
+	OFFSET(lindivert_slot_hdr, hook, 34);
+	OFFSET(lindivert_ring_hdr, abi, 0);
+	OFFSET(lindivert_ring_hdr, slots, 4);
+	OFFSET(lindivert_ring_hdr, slot_bytes, 8);
+	OFFSET(lindivert_ring_hdr, prod, 64);
 	// The statistics keep their order (counters are only ever added at the end, into the reserved room), and 8 words of it are left
-	OFFSET(swdiv_stats, seen, 0);
-	OFFSET(swdiv_stats, held, 48);
-	OFFSET(swdiv_stats, held_now, 120);
-	OFFSET(swdiv_stats, modified, 128);
-	OFFSET(swdiv_stats, inject_failed, 160);
-	OFFSET(swdiv_stats, reserved, 168);
+	OFFSET(lindivert_abi_stats, seen, 0);
+	OFFSET(lindivert_abi_stats, held, 48);
+	OFFSET(lindivert_abi_stats, held_now, 120);
+	OFFSET(lindivert_abi_stats, modified, 128);
+	OFFSET(lindivert_abi_stats, inject_failed, 160);
+	OFFSET(lindivert_abi_stats, reserved, 168);
 #undef OFFSET
 
 	// Values that user space bakes in: verdicts, flags, filter operations and sources, limits
-	CHECK(SWDIV_V_RESUME == 1 && SWDIV_V_DROP == 2 && SWDIV_V_RESUME_MOD == 3);
-	CHECK(SWDIV_CALC_IP == 1 && SWDIV_CALC_L4 == 2);
-	CHECK(SWDIV_OPEN_HOLD == 1 && SWDIV_OPEN_LOCAL_IN == 2 && SWDIV_OPEN_LOCAL_OUT == 4 && SWDIV_OPEN_FORWARD == 8);
-	CHECK(SWDIV_SLOT_F_TRUNCATED == 1 && SWDIV_SLOT_F_HELD == 2 && LINDIVERT_SLOT_HDR_BYTES == 48);
-	CHECK(SWDIV_OP_ACCEPT == 1 && SWDIV_OP_EQ == 2 && SWDIV_OP_NE == 3 && SWDIV_OP_LT == 4 && SWDIV_OP_LE == 5 && SWDIV_OP_GT == 6 &&
-		  SWDIV_OP_GE == 7 && SWDIV_OP_MASK_EQ == 8 && SWDIV_OP_RANGE == 9 && SWDIV_OP_IN_SET == 10 && SWDIV_OP_NOT_IN_SET == 11);
-	CHECK(SWDIV_SRC_IP_PROTO == 1 && SWDIV_SRC_IP_SRC == 2 && SWDIV_SRC_IP_DST == 3 && SWDIV_SRC_IP_TTL == 4 && SWDIV_SRC_IP_TOTLEN == 5 &&
-		  SWDIV_SRC_IP_FRAG == 6 && SWDIV_SRC_RAW_BYTE == 7 && SWDIV_SRC_TCP_SPORT == 10 && SWDIV_SRC_TCP_DPORT == 11 &&
-		  SWDIV_SRC_UDP_SPORT == 12 && SWDIV_SRC_UDP_DPORT == 13 && SWDIV_SRC_TCP_FLAGS == 14 && SWDIV_SRC_TCP_PAYLOAD_BYTE == 15 &&
-		  SWDIV_SRC_UDP_PAYLOAD_BYTE == 16 && SWDIV_SRC_TCP_PAYLOAD_LEN == 17 && SWDIV_SRC_UDP_PAYLOAD_LEN == 18 &&
-		  SWDIV_SRC_IN_IFINDEX == 30 && SWDIV_SRC_OUT_IFINDEX == 31 && SWDIV_SRC_MARK == 32 && SWDIV_SRC_OUTBOUND == 33 &&
-		  SWDIV_SRC_LOOPBACK == 34 && SWDIV_SRC_PKT_LEN == 35 && SWDIV_SRC_HOOK == 36);
-	CHECK(SWDIV_SET_IPV4 == 1 && SWDIV_SET_PORTS == 2);
-	CHECK(SWDIV_MAX_INSNS == 4096 && SWDIV_MAX_SETS == 64 && SWDIV_MAX_SET_ELEMS == 65536 && SWDIV_MAX_TOTAL_ELEMS == (1U << 20) &&
-		  SWDIV_VM_PREFIX == 256);
-	CHECK(SWDIV_MAX_PACKET == 65535 && SWDIV_MAX_VERDICTS == 4096 && SWDIV_MAX_HOLD_MS == 600000 && SWDIV_MAX_HELD == 65536);
+	CHECK(LINDIVERT_V_RESUME == 1 && LINDIVERT_V_DROP == 2 && LINDIVERT_V_RESUME_MOD == 3);
+	CHECK(LINDIVERT_CALC_IP == 1 && LINDIVERT_CALC_L4 == 2);
+	CHECK(LINDIVERT_OPEN_HOLD == 1 && LINDIVERT_OPEN_LOCAL_IN == 2 && LINDIVERT_OPEN_LOCAL_OUT == 4 && LINDIVERT_OPEN_FORWARD == 8);
+	CHECK(LINDIVERT_SLOT_F_TRUNCATED == 1 && LINDIVERT_SLOT_F_HELD == 2 && LINDIVERT_SLOT_HDR_BYTES == 48);
+	CHECK(LINDIVERT_OP_ACCEPT == 1 && LINDIVERT_OP_EQ == 2 && LINDIVERT_OP_NE == 3 && LINDIVERT_OP_LT == 4 && LINDIVERT_OP_LE == 5 && LINDIVERT_OP_GT == 6 &&
+		  LINDIVERT_OP_GE == 7 && LINDIVERT_OP_MASK_EQ == 8 && LINDIVERT_OP_RANGE == 9 && LINDIVERT_OP_IN_SET == 10 && LINDIVERT_OP_NOT_IN_SET == 11);
+	CHECK(LINDIVERT_SRC_IP_PROTO == 1 && LINDIVERT_SRC_IP_SRC == 2 && LINDIVERT_SRC_IP_DST == 3 && LINDIVERT_SRC_IP_TTL == 4 && LINDIVERT_SRC_IP_TOTLEN == 5 &&
+		  LINDIVERT_SRC_IP_FRAG == 6 && LINDIVERT_SRC_RAW_BYTE == 7 && LINDIVERT_SRC_TCP_SPORT == 10 && LINDIVERT_SRC_TCP_DPORT == 11 &&
+		  LINDIVERT_SRC_UDP_SPORT == 12 && LINDIVERT_SRC_UDP_DPORT == 13 && LINDIVERT_SRC_TCP_FLAGS == 14 && LINDIVERT_SRC_TCP_PAYLOAD_BYTE == 15 &&
+		  LINDIVERT_SRC_UDP_PAYLOAD_BYTE == 16 && LINDIVERT_SRC_TCP_PAYLOAD_LEN == 17 && LINDIVERT_SRC_UDP_PAYLOAD_LEN == 18 &&
+		  LINDIVERT_SRC_IN_IFINDEX == 30 && LINDIVERT_SRC_OUT_IFINDEX == 31 && LINDIVERT_SRC_MARK == 32 && LINDIVERT_SRC_OUTBOUND == 33 &&
+		  LINDIVERT_SRC_LOOPBACK == 34 && LINDIVERT_SRC_PKT_LEN == 35 && LINDIVERT_SRC_HOOK == 36);
+	CHECK(LINDIVERT_SET_IPV4 == 1 && LINDIVERT_SET_PORTS == 2);
+	CHECK(LINDIVERT_MAX_INSNS == 4096 && LINDIVERT_MAX_SETS == 64 && LINDIVERT_MAX_SET_ELEMS == 65536 && LINDIVERT_MAX_TOTAL_ELEMS == (1U << 20) &&
+		  LINDIVERT_VM_PREFIX == 256);
+	CHECK(LINDIVERT_MAX_PACKET == 65535 && LINDIVERT_MAX_VERDICTS == 4096 && LINDIVERT_MAX_HOLD_MS == 600000 && LINDIVERT_MAX_HELD == 65536);
 }
 
 // Which embedded module belongs to the running kernel
@@ -704,15 +704,15 @@ void test_cost_per_packet()
 	for (const auto& [name, program] :
 		 {std::pair<const char*, const lindivertf::Program*>{"typical server filter", &server_list}, {"2000-address set", &big_set}})
 	{
-		const std::vector<swdiv_vm_set> sets   = lindivertf::vm_sets(*program);
+		const std::vector<lindivert_vm_set> sets   = lindivertf::vm_sets(*program);
 		uint64_t						hits   = 0;
 		const auto						begin  = std::chrono::steady_clock::now();
 		constexpr int					rounds = 2000;
 		for (int round = 0; round < rounds; ++round)
 			for (const Bytes& packet : packets)
 			{
-				const swdiv_vm_ctx ctx = context(packet, Meta{});
-				hits += swdiv_vm_run(program->insns.data(),
+				const lindivert_vm_ctx ctx = context(packet, Meta{});
+				hits += lindivert_vm_run(program->insns.data(),
 									 static_cast<uint32_t>(program->insns.size()),
 									 sets.data(),
 									 static_cast<uint32_t>(sets.size()),

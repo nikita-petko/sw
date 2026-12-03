@@ -2,11 +2,9 @@
 // program, copies them into a ring shared with this process and, for a channel that does not only sniff, holds the original until
 // the engine sends (resumes) or discards (drops) it. The same contract as the NFQUEUE backend, without the netlink round trip per
 // packet and without nftables.
-#include <fcntl.h>
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
-#include <sys/mman.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -24,7 +22,7 @@
 #include "packet_backend.h"
 #include "payload_hash.h"
 #include "lindivert_abi.h"
-#include "lindivert_ring.h"
+#include "internal.h"
 
 #include "../linux_shared/privileges.h"
 
@@ -61,11 +59,11 @@ namespace {
 				text += " + ";
 			text += name;
 		};
-		if (layers & SWDIV_OPEN_LOCAL_IN)
+		if (layers & LINDIVERT_OPEN_LOCAL_IN)
 			add("input");
-		if (layers & SWDIV_OPEN_LOCAL_OUT)
+		if (layers & LINDIVERT_OPEN_LOCAL_OUT)
 			add("output");
-		if (layers & SWDIV_OPEN_FORWARD)
+		if (layers & LINDIVERT_OPEN_FORWARD)
 			add("forward");
 		return text.empty() ? "no hook" : text + (text.find('+') == std::string::npos ? " hook" : " hooks");
 	}
@@ -83,12 +81,6 @@ namespace {
 
 		bool start(const OpenOptions& options, const lindivertf::Program& program, std::string& error)
 		{
-			fd_ = ::open(lindivertb::kDevicePath, O_RDWR | O_CLOEXEC);
-			if (fd_ < 0)
-			{
-				error = std::string("cannot open ") + lindivertb::kDevicePath + ": " + std::strerror(errno);
-				return false;
-			}
 			event_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 			if (event_fd_ < 0)
 			{
@@ -96,51 +88,35 @@ namespace {
 				return false;
 			}
 
-			swdiv_open_args open_args = {};
-			open_args.slots			  = kSlots;
-			open_args.slot_bytes	  = kSlotBytes;
-			// A filter that matches nothing has no layer; the module's default one then serves its empty program
-			open_args.flags	   = program.layers | (sniff_ ? 0 : SWDIV_OPEN_HOLD);
-			open_args.priority = options.priority;
-			open_args.hold_ms  = kHoldMs;
-			open_args.max_held = kMaxHeld;
-			if (::ioctl(fd_, LINDIVERT_IOC_OPEN, &open_args) < 0)
+			std::vector<lindivert_program_set> sets;
+			sets.reserve(program.sets.size());
+			for (const lindivertf::SetData& set : program.sets)
 			{
-				error = std::string("LINDIVERT_IOC_OPEN failed: ") + std::strerror(errno) +
+				const uint32_t per_element = set.kind == LINDIVERT_SET_PORTS ? 2 : 1;
+				sets.push_back({set.kind, static_cast<uint32_t>(set.elems.size() / per_element), set.elems.data()});
+			}
+			const lindivert_program compiled = {
+				program.insns.data(),
+				static_cast<uint32_t>(program.insns.size()),
+				sets.data(),
+				static_cast<uint32_t>(sets.size()),
+				program.layers,
+			};
+			const lindivert_open_config config = {
+				kSlots,
+				kSlotBytes,
+				options.priority,
+				kHoldMs,
+				kMaxHeld,
+				sniff_ ? 1 : 0,
+			};
+			if (lindivert_open_program(&config, &compiled, &handle_) < 0)
+			{
+				error = std::string("opening Lindivert handle failed: ") + std::strerror(errno) +
 						(errno == EPERM ? " (CAP_NET_ADMIN is required)" : "");
 				return false;
 			}
-			data_		= ::mmap(nullptr, open_args.data_bytes, PROT_READ, MAP_SHARED, fd_, 0);
-			data_bytes_ = open_args.data_bytes;
-			if (data_ == MAP_FAILED)
-			{
-				data_ = nullptr;
-				error = std::string("mapping the ring failed: ") + std::strerror(errno);
-				return false;
-			}
-			cons_bytes_ = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
-			cons_		= ::mmap(nullptr, cons_bytes_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, static_cast<off_t>(open_args.cons_offset));
-			if (cons_ == MAP_FAILED)
-			{
-				cons_ = nullptr;
-				error = std::string("mapping the consumer page failed: ") + std::strerror(errno);
-				return false;
-			}
-			swdiv_ring_view_init(&view_, data_, open_args.hdr_bytes, static_cast<swdiv_cons*>(cons_));
-
-			// The program is in place before the handle is started, so no packet is ever offered to a half-set-up filter
-			if (lindivertf::install_program(fd_, program) < 0)
-			{
-				error = std::string("the module refused the filter program: ") + std::strerror(errno);
-				return false;
-			}
-			if (::ioctl(fd_, LINDIVERT_IOC_START) < 0)
-			{
-				error = std::string("LINDIVERT_IOC_START failed: ") + std::strerror(errno);
-				return false;
-			}
 			description_ = describe_layers(program.layers);
-			started_	 = true;
 			std::lock_guard<std::mutex> lock(channels_mutex);
 			channels.push_back(this);
 			return true;
@@ -154,42 +130,52 @@ namespace {
 			{
 				if (shutdown_.load())
 					return IoStatus::closed;
-				while (swdiv_ring_avail(&view_) != 0)
+				lindivert_packet packet = {};
+				size_t packet_length = 0;
+				const int received = lindivert_receive(handle_, buffer, capacity, &packet_length, &packet);
+				const bool too_large = received < 0 && errno == EMSGSIZE;
+				if (received == 0 || too_large)
 				{
-					const swdiv_slot_hdr* slot	 = swdiv_ring_slot(&view_, 0);
-					const uint8_t*		  data	 = swdiv_slot_data(slot);
-					const uint32_t		  caplen = swdiv_slot_caplen(&view_, slot);
-					const bool			  held	 = (slot->flags & SWDIV_SLOT_F_HELD) != 0;
-					const uint64_t		  id	 = slot->id;
+					const uint32_t caplen = packet.captured_length;
+					const bool held = (packet.flags & LINDIVERT_PACKET_F_HELD) != 0;
 					// Only whole, well-formed IPv4 packets that fit the engine's buffer are handed over; the rest goes on unchanged
-					if ((slot->flags & SWDIV_SLOT_F_TRUNCATED) != 0 || caplen != slot->len || caplen < kMinIpv4 || (data[0] >> 4) != 4 ||
+					if (too_large || (packet.flags & LINDIVERT_PACKET_F_TRUNCATED) != 0 || caplen != packet.length || caplen < kMinIpv4 ||
+						(buffer[0] >> 4) != 4 ||
 						caplen > capacity)
 					{
 						LOG_DEBUG_GROUP(logging::group::lindivert_packet,
 										"packet %llu (%u bytes, captured %u) not handed to the engine: letting it through unchanged",
-										static_cast<unsigned long long>(id),
-										slot->len,
+										static_cast<unsigned long long>(packet.id),
+										packet.length,
 										caplen);
-						swdiv_ring_release(&view_, 1);
 						++passed_through_;
 						if (held)
-							resume_unchanged(id);
+							resume_unchanged(packet.id);
 						continue;
 					}
-					std::memcpy(buffer, data, caplen);
-					length		  = caplen;
-					meta		  = PacketMeta{};
-					meta.outbound = slot->hook != 1;  // NF_INET_LOCAL_IN
-					meta.if_index =
-						slot->hook == 3 ? slot->ifindex_out : slot->ifindex_in;	 // NF_INET_LOCAL_OUT leaves through the out device
-					meta.timestamp = static_cast<int64_t>(slot->timestamp_ns / 1000);
-					const NativeMeta native{id, hash_payload(data, caplen), caplen};
+					length = static_cast<uint32_t>(packet_length);
+					meta = PacketMeta{};
+					meta.outbound = packet.hook != LINDIVERT_HOOK_LOCAL_IN;
+					meta.if_index = packet.hook == LINDIVERT_HOOK_LOCAL_OUT ? packet.ifindex_out : packet.ifindex_in;
+					meta.timestamp = static_cast<int64_t>(packet.timestamp_ns / 1000);
+					const NativeMeta native{packet.id, hash_payload(buffer, caplen), caplen};
 					std::memcpy(meta.native, &native, sizeof(native));
-					swdiv_ring_release(&view_, 1);
 					return IoStatus::ok;
 				}
+				if (errno != EAGAIN)
+				{
+					error = std::string("receiving from Lindivert failed: ") + std::strerror(errno);
+					LOG_ERROR("lindivert channel: %s", error.c_str());
+					return IoStatus::error;
+				}
 
-				pollfd fds[2] = {{fd_, POLLIN, 0}, {event_fd_, POLLIN, 0}};
+				const int fd = lindivert_fd(handle_);
+				if (fd < 0)
+				{
+					error = std::string("getting Lindivert descriptor failed: ") + std::strerror(errno);
+					return IoStatus::error;
+				}
+				pollfd fds[2] = {{fd, POLLIN, 0}, {event_fd_, POLLIN, 0}};
 				if (::poll(fds, 2, -1) < 0)
 				{
 					if (errno == EINTR)
@@ -217,14 +203,14 @@ namespace {
 				sent = length;
 				return IoStatus::ok;
 			}
-			swdiv_verdict  item	  = make_resume(packet, length, meta);
+			lindivert_verdict  item	  = make_resume(packet, length, meta);
 			const IoStatus status = submit(&item, 1, error);
 			if (status != IoStatus::ok)
 				return status;
 			return finish(item, length, sent, error);
 		}
 
-		// One ioctl releases up to SWDIV_MAX_VERDICTS packets, in order
+		// One ioctl releases up to LINDIVERT_MAX_VERDICTS packets, in order
 		void send_batch(SendItem* items, size_t count) override
 		{
 			if (sniff_)
@@ -238,12 +224,12 @@ namespace {
 			}
 			if (count >= 2)
 				LOG_DEBUG("lindivert channel: batch resume of %zu packets", count);
-			std::vector<swdiv_verdict> verdicts(count);
+			std::vector<lindivert_verdict> verdicts(count);
 			for (size_t index = 0; index < count; ++index)
 				verdicts[index] = make_resume(items[index].packet, items[index].length, *items[index].meta);
-			for (size_t first = 0; first < count; first += SWDIV_MAX_VERDICTS)
+			for (size_t first = 0; first < count; first += LINDIVERT_MAX_VERDICTS)
 			{
-				const size_t   chunk = std::min<size_t>(SWDIV_MAX_VERDICTS, count - first);
+				const size_t   chunk = std::min<size_t>(LINDIVERT_MAX_VERDICTS, count - first);
 				std::string	   error;
 				const IoStatus status = submit(verdicts.data() + first, chunk, error);
 				for (size_t index = first; index < first + chunk; ++index)
@@ -264,9 +250,9 @@ namespace {
 		{
 			if (sniff_)
 				return;
-			swdiv_verdict item = {};
+			lindivert_verdict item = {};
 			item.id			   = reinterpret_cast<const NativeMeta*>(meta.native)->id;
-			item.verdict	   = SWDIV_V_DROP;
+			item.verdict	   = LINDIVERT_V_DROP;
 			std::string error;
 			if (submit(&item, 1, error) == IoStatus::ok && item.status != 0 && item.status != ENOENT)
 				LOG_WARN("lindivert channel: dropping packet %llu failed: %s",
@@ -300,53 +286,47 @@ namespace {
 						break;
 					}
 			}
-			// Stopping resumes everything still held, so nothing is left behind when the channel goes away
-			if (fd_ >= 0 && started_)
-				::ioctl(fd_, LINDIVERT_IOC_STOP);
-			if (data_ != nullptr)
-				::munmap(data_, data_bytes_);
-			if (cons_ != nullptr)
-				::munmap(cons_, cons_bytes_);
-			data_ = cons_ = nullptr;
-			if (fd_ >= 0)
-				::close(fd_);
+			// Closing the handle stops it, resumes anything still held, and releases its mappings.
+			lindivert_close(handle_);
+			handle_ = nullptr;
 			if (event_fd_ >= 0)
 				::close(event_fd_);
-			fd_ = event_fd_ = -1;
+			event_fd_ = -1;
 			LOG_DEBUG("lindivert channel closed (%llu packets passed through unchanged, %llu verdicts came too late)",
 					  static_cast<unsigned long long>(passed_through_.load()),
 					  static_cast<unsigned long long>(late_.load()));
 		}
 
-		bool	 read_stats(lindivert_stats& stats) const { return fd_ >= 0 && lindivert_get_stats(fd_, &stats) == 0; }
+		bool read_stats(lindivert_stats& stats) const { return handle_ != nullptr && lindivert_get_stats(handle_, &stats) == 0; }
 		uint64_t late() const { return late_.load(); }
 		uint64_t passed_through() const { return passed_through_.load(); }
 
 	private:
 		// An unchanged packet resumes as it is, so the kernel keeps its offload and checksum state; changed bytes replace it. The engine
 		// has already recomputed the checksums of what it changed.
-		swdiv_verdict make_resume(const uint8_t* packet, uint32_t length, const PacketMeta& meta) const
+		lindivert_verdict make_resume(const uint8_t* packet, uint32_t length, const PacketMeta& meta) const
 		{
 			const NativeMeta* native  = reinterpret_cast<const NativeMeta*>(meta.native);
-			swdiv_verdict	  verdict = {};
+			lindivert_verdict	  verdict = {};
 			verdict.id				  = native->id;
 			if (length == native->length && hash_payload(packet, length) == native->payload_hash)
 			{
-				verdict.verdict = SWDIV_V_RESUME;
+				verdict.verdict = LINDIVERT_V_RESUME;
 				return verdict;
 			}
-			verdict.verdict = SWDIV_V_RESUME_MOD;
+			verdict.verdict = LINDIVERT_V_RESUME_MOD;
 			verdict.data	= static_cast<__u64>(reinterpret_cast<uintptr_t>(packet));
 			verdict.len		= length;
 			return verdict;
 		}
 
-		IoStatus submit(swdiv_verdict* items, size_t count, std::string& error)
+		IoStatus submit(lindivert_verdict* items, size_t count, std::string& error)
 		{
-			swdiv_verdict_args args = {};
+			lindivert_verdict_args args = {};
 			args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
 			args.count				= static_cast<__u32>(count);
-			if (::ioctl(fd_, LINDIVERT_IOC_VERDICT, &args) < 0)
+			const int fd = lindivert_fd(handle_);
+			if (fd < 0 || ::ioctl(fd, LINDIVERT_IOC_VERDICT, &args) < 0)
 			{
 				error = std::string("LINDIVERT_IOC_VERDICT failed: ") + std::strerror(errno);
 				LOG_ERROR("lindivert channel: %s", error.c_str());
@@ -355,7 +335,7 @@ namespace {
 			return IoStatus::ok;
 		}
 
-		IoStatus finish(const swdiv_verdict& item, uint32_t length, uint32_t& sent, std::string& error)
+		IoStatus finish(const lindivert_verdict& item, uint32_t length, uint32_t& sent, std::string& error)
 		{
 			if (item.status == 0)
 			{
@@ -382,22 +362,16 @@ namespace {
 
 		void resume_unchanged(uint64_t id)
 		{
-			swdiv_verdict item = {};
+			lindivert_verdict item = {};
 			item.id			   = id;
-			item.verdict	   = SWDIV_V_RESUME;
+			item.verdict	   = LINDIVERT_V_RESUME;
 			std::string ignored;
 			submit(&item, 1, ignored);
 		}
 
 		const bool			  sniff_;
-		int					  fd_		  = -1;
+		lindivert_handle*	  handle_	  = nullptr;
 		int					  event_fd_	  = -1;
-		void*				  data_		  = nullptr;
-		size_t				  data_bytes_ = 0;
-		void*				  cons_		  = nullptr;
-		size_t				  cons_bytes_ = 0;
-		swdiv_ring_view		  view_		  = {};
-		bool				  started_	  = false;
 		std::string			  description_;
 		std::atomic<bool>	  shutdown_{false};
 		std::atomic<bool>	  closed_{false};

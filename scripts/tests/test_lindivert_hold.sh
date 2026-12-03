@@ -156,7 +156,7 @@ want_test() {
 t_resume_now() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT --verify yes
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 0
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 0
 	flood 2000 2 200
 	sleep 0.4
 	stop_bg reader; stop_bg sink
@@ -171,7 +171,7 @@ t_resume_now() {
 t_delay() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT --verify yes
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 20
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 20
 	flood 1000 2 300
 	sleep 0.4
 	stop_bg reader; stop_bg sink
@@ -186,7 +186,7 @@ t_delay() {
 t_drop_verdict() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 0 --drop-every 4
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 0 --drop-every 4
 	flood 2000 2 200
 	sleep 0.4
 	stop_bg reader; stop_bg sink
@@ -198,7 +198,7 @@ t_drop_verdict() {
 
 tcp_through_hold() { # tcp_through_hold LABEL
 	start_bg sink server "$swbench" tcpsink --port $TCP_PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $TCP_PORT --proto tcp --delay-ms 2
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $TCP_PORT --proto tcp --delay-ms 2
 	ns client "$swbench" tcpsend --dst 10.10.2.2 --port $TCP_PORT --bytes 4194304 --seed 12345 > "$tmp/send.out" 2>&1
 	sleep 0.3
 	stop_bg reader; stop_bg sink
@@ -236,7 +236,7 @@ RULES
 t_sigkill_hold() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 3000
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 3000
 	flood_bg 1000 2 200
 	sleep 1
 	kill -9 "$(pid_of reader)"; wait "$(pid_of reader)" 2>/dev/null
@@ -280,7 +280,7 @@ RULES
 t_graceful_stop() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 3000
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 3000
 	flood 1000 1 200
 	sleep 0.3
 	stop_bg reader INT
@@ -296,7 +296,7 @@ t_hold_timeout() {
 	rig_up || return
 	set_param hold_ms 300
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms -1
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms -1
 	flood 500 1 200
 	sleep 1
 	stop_bg sink
@@ -315,7 +315,7 @@ t_max_held() {
 	set_param max_held 50
 	set_param hold_ms 1500
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms -1
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms -1
 	flood 2000 1 200
 	sleep 0.1
 	stop_bg reader
@@ -334,7 +334,7 @@ t_device_removal() {
 	rig_up || return
 	set_param hold_ms 5000
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms -1
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms -1
 	flood_bg 1000 1 200
 	sleep 0.5
 	local t0 t1 rc
@@ -355,7 +355,7 @@ t_device_removal() {
 t_rate() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT --verify yes
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 0
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 0
 	flood 20000 2 200
 	sleep 0.5
 	stop_bg reader; stop_bg sink
@@ -370,7 +370,7 @@ t_rate() {
 # ---- Phase 4: modify, chain, inject ----
 
 SNAP=1520	# a whole 1500-byte packet fits a slot (slot_bytes is a multiple of 16)
-MODREADER=("$swbench" sniff --mode swdiv-hold --snap $SNAP --slots 2048)
+MODREADER=("$swbench" sniff --mode lindivert-hold --snap $SNAP --slots 2048)
 
 t_mod_payload() {
 	rig_up || return
@@ -460,7 +460,7 @@ chain_case() { # chain_case LABEL PRIO_A PRIO_B EXPECTED_B_HELD(sent|0)
 	rig_up || return
 	start_bg sink server "$swbench" sink --port 9001 --verify yes
 	start_bg readerA "${MODREADER[@]}" --port $PORT --delay-ms 0 --prio "$2" --modify dport --to-port 9001
-	start_bg readerB "$swbench" sniff --mode swdiv-hold --port 9001 --delay-ms 0 --prio "$3"
+	start_bg readerB "$swbench" sniff --mode lindivert-hold --port 9001 --delay-ms 0 --prio "$3"
 	flood 2000 2 200 $PORT
 	sleep 0.4
 	stop_bg readerB; stop_bg readerA; stop_bg sink
@@ -480,9 +480,9 @@ t_chain_order() {
 t_priority_equal() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT --verify yes
-	start_bg readerA "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 0 --prio 7
-	start_bg readerB "$swbench" sniff --mode swdiv --port $PORT --prio 7
-	start_bg readerC "$swbench" sniff --mode swdiv --port $PORT --prio 7
+	start_bg readerA "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 0 --prio 7
+	start_bg readerB "$swbench" sniff --mode lindivert --port $PORT --prio 7
+	start_bg readerC "$swbench" sniff --mode lindivert --port $PORT --prio 7
 	flood 2000 1 200
 	sleep 0.4
 	stop_bg readerA; stop_bg readerB; stop_bg readerC; stop_bg sink
@@ -515,7 +515,7 @@ t_inject_chain() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT
 	start_bg readerA "${MODREADER[@]}" --port $PORT --delay-ms 0 --twin yes --inject-if vc --prio 100
-	start_bg readerB "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 0 --prio 50
+	start_bg readerB "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 0 --prio 50
 	flood 1000 2 200
 	sleep 0.5
 	stop_bg readerB; stop_bg readerA; stop_bg sink
@@ -607,7 +607,7 @@ t_filter_string() {
 	start_bg sink9000 server "$swbench" sink --port 9000
 	start_bg sink9001 server "$swbench" sink --port 9001
 	start_bg sink9002 server "$swbench" sink --port 9002
-	start_bg reader "$swbench" sniff --mode swdiv-hold --delay-ms 0 --filter "udp and (udp.DstPort == 9000 or udp.DstPort == 9001) and ip.DstAddr == 10.10.2.2"
+	start_bg reader "$swbench" sniff --mode lindivert-hold --delay-ms 0 --filter "udp and (udp.DstPort == 9000 or udp.DstPort == 9001) and ip.DstAddr == 10.10.2.2"
 	flood_ports 1000 1 9000 9001 9002
 	sleep 0.3
 	stop_bg reader; stop_bg sink9000; stop_bg sink9001; stop_bg sink9002
@@ -621,7 +621,7 @@ t_filter_string() {
 	rig_up || return
 	start_bg sink9000 server "$swbench" sink --port 9000
 	start_bg sink9002 server "$swbench" sink --port 9002
-	start_bg reader "$swbench" sniff --mode swdiv-hold --delay-ms 0 --filter "udp.DstPort != 9002"
+	start_bg reader "$swbench" sniff --mode lindivert-hold --delay-ms 0 --filter "udp.DstPort != 9002"
 	flood_ports 1000 1 9000 9002
 	sleep 0.3
 	stop_bg reader; stop_bg sink9000; stop_bg sink9002
@@ -636,7 +636,7 @@ t_filter_set() {
 	# A server list of 200 addresses is one sorted set in the program, and 10.10.2.2 is in it
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --delay-ms 0 --filter "udp and ($list or ip.DstAddr == 10.10.2.2)"
+	start_bg reader "$swbench" sniff --mode lindivert-hold --delay-ms 0 --filter "udp and ($list or ip.DstAddr == 10.10.2.2)"
 	flood 2000 1 200
 	sleep 0.3
 	stop_bg reader; stop_bg sink
@@ -646,7 +646,7 @@ t_filter_set() {
 	# ... and without it nothing is held
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --delay-ms 0 --filter "udp and ($list)"
+	start_bg reader "$swbench" sniff --mode lindivert-hold --delay-ms 0 --filter "udp and ($list)"
 	flood 2000 1 200
 	sleep 0.3
 	stop_bg reader; stop_bg sink
@@ -656,7 +656,7 @@ t_filter_set() {
 	# A negated list: everything but the listed addresses
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT
-	start_bg reader "$swbench" sniff --mode swdiv-hold --delay-ms 0 --filter "udp and not ($list)"
+	start_bg reader "$swbench" sniff --mode lindivert-hold --delay-ms 0 --filter "udp and not ($list)"
 	flood 2000 1 200
 	sleep 0.3
 	stop_bg reader; stop_bg sink
@@ -669,7 +669,7 @@ t_filter_swap() {
 	rig_up || return
 	start_bg sink9000 server "$swbench" sink --port 9000
 	start_bg sink9001 server "$swbench" sink --port 9001
-	start_bg reader "$swbench" sniff --mode swdiv-hold --delay-ms 0 --filter "udp.DstPort == 9000" --filter2 "udp.DstPort == 9001" --swap-ms 1000
+	start_bg reader "$swbench" sniff --mode lindivert-hold --delay-ms 0 --filter "udp.DstPort == 9000" --filter2 "udp.DstPort == 9001" --swap-ms 1000
 	ns client "$swbench" flood --dst 10.10.2.2 --port 9000 --pps 2000 --seconds 2 --size 200 > "$tmp/flood0.out" 2>&1 &
 	local f0=$!
 	ns client "$swbench" flood --dst 10.10.2.2 --port 9001 --pps 2000 --seconds 2 --size 200 > "$tmp/flood1.out" 2>&1 &
@@ -688,11 +688,11 @@ t_filter_swap() {
 
 t_filter_bad() {
 	rig_up || return
-	"$swbench" sniff --mode swdiv-hold --filter 'udp.Nope == 1' > "$tmp/bad.out" 2> "$tmp/bad.err"
+	"$swbench" sniff --mode lindivert-hold --filter 'udp.Nope == 1' > "$tmp/bad.out" 2> "$tmp/bad.err"
 	local rc=$?
 	check "an unsupported filter term is refused by the compiler with a message and a position (exit $rc: $(head -c 100 "$tmp/bad.err"))" eq "$rc" 2
 	check "the message names the term" grep -q 'unsupported filter term' "$tmp/bad.err"
-	"$swbench" sniff --mode swdiv-hold --filter 'tcp.DstPort == 99999' > "$tmp/bad.out" 2> "$tmp/bad.err"
+	"$swbench" sniff --mode lindivert-hold --filter 'tcp.DstPort == 99999' > "$tmp/bad.out" 2> "$tmp/bad.err"
 	check "a port out of range is refused" eq "$?" 2
 	rig_down
 }
@@ -1094,7 +1094,7 @@ t_backend_sigkill() {
 t_sniff() {
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT --verify yes
-	start_bg reader "$swbench" sniff --mode swdiv --port $PORT
+	start_bg reader "$swbench" sniff --mode lindivert --port $PORT
 	# Fast enough that packets arrive closer together than wake_us: batching cannot show at lower rates
 	flood 100000 1 400
 	sleep 0.4
@@ -1118,7 +1118,7 @@ t_race() {
 	rig_up || return
 	set_param hold_ms 3
 	start_bg sink server "$swbench" sink --port $PORT --verify yes
-	start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 3
+	start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 3
 	ns client "$swbench" flood --dst 10.10.2.2 --port $PORT --pps 20000 --seconds 2 --size 200 --stream 0 > "$tmp/flood0.out" 2>&1 &
 	local f0=$!
 	ns client "$swbench" flood --dst 10.10.2.2 --port $PORT --pps 20000 --seconds 2 --size 200 --stream 1 > "$tmp/flood1.out" 2>&1 &
@@ -1245,7 +1245,7 @@ t_stress_limits() {
 edge_case() {
 	local want=90
 	start_bg edge_recv server "$swbench" stress edge-recv --port $PORT --count $want --seconds 60 || return
-	[ "$3" = hold ] && { start_bg reader "$swbench" sniff --mode swdiv-hold --delay-ms 0 --filter "udp" || return; }
+	[ "$3" = hold ] && { start_bg reader "$swbench" sniff --mode lindivert-hold --delay-ms 0 --filter "udp" || return; }
 	ns client "$swbench" stress edge-send --dst 10.10.2.2 --port $PORT --count $want ${2:+--options $2} > "$tmp/edge_send.out" 2>&1
 	wait "$PID_edge_recv" 2>/dev/null
 	[ "$3" = hold ] && stop_bg reader
@@ -1300,8 +1300,8 @@ t_hotplug() {
 	[ -e "${cpus[0]}" ] || { echo "info no hot-pluggable CPUs in this kernel: skipped"; return; }
 	rig_up || return
 	start_bg sink server "$swbench" sink --port $PORT --verify yes
-	start_bg readerA "$swbench" sniff --mode swdiv-hold --delay-ms 0 --port $PORT
-	start_bg readerB "$swbench" sniff --mode swdiv-hold --delay-ms 20 --port $PORT --prio 10
+	start_bg readerA "$swbench" sniff --mode lindivert-hold --delay-ms 0 --port $PORT
+	start_bg readerB "$swbench" sniff --mode lindivert-hold --delay-ms 20 --port $PORT --prio 10
 	flood_bg 5000 20 400
 	local end=$((SECONDS + 18)) n=0 f
 	watch_kernel
@@ -1401,7 +1401,7 @@ RULES
 			rig_up || return
 			set_param hold_wake_us "$wake"
 			start_bg sink server "$swbench" sink --port $PORT
-			start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 0
+			start_bg reader "$swbench" sniff --mode lindivert-hold --port $PORT --delay-ms 0
 			bench_row "lindivert hold, verdict at once, hold_wake_us=$wake" "$pps"
 			rig_down
 		done
@@ -1473,7 +1473,7 @@ check "no reference to the module is left" eq "$refs" 0
 # a held entry or a handle that leaked is unreferenced once its owner is gone, and the leak shows here while the module is still loaded.
 if [ -w /sys/kernel/debug/kmemleak ]; then
 	sleep 6; echo scan > /sys/kernel/debug/kmemleak; sleep 1; echo scan > /sys/kernel/debug/kmemleak
-	awk '/^unreferenced object/ { if (blk ~ /swdiv/) printf "%s", blk; blk = "" } { blk = blk $0 "\n" } END { if (blk ~ /swdiv/) printf "%s", blk }' /sys/kernel/debug/kmemleak > "$tmp/kmemleak.txt"
+	awk '/^unreferenced object/ { if (blk ~ /lindivert/) printf "%s", blk; blk = "" } { blk = blk $0 "\n" } END { if (blk ~ /lindivert/) printf "%s", blk }' /sys/kernel/debug/kmemleak > "$tmp/kmemleak.txt"
 	if [ -s "$tmp/kmemleak.txt" ]; then bad "kmemleak reports objects of the module:"; head -40 "$tmp/kmemleak.txt"; else ok "kmemleak: no leaked object of the module"; fi
 else
 	echo "info kmemleak is not available in this kernel: the leak check was skipped"
@@ -1482,7 +1482,7 @@ rmmod lindivert 2> "$tmp/rmmod.err" && ok "rmmod succeeded" || bad "rmmod failed
 # A KCSAN data-race report counts only when the module is one of the two racing sides (the title line): the stock kernel races on its own
 # (do_nanosleep / hrtimer_wakeup), and so does netfilter when any hook is unregistered (__nf_unregister_net_hook / nf_hook_slow).
 dmesg | tail -n +"$((dmesg_before + 1))" | awk -v foreign="$tmp/kcsan_foreign.txt" '
-	function flush() { if (blk != "") { if (title ~ /swdiv/) printf "%s", blk; else print "x" > foreign }; blk = ""; inreport = 0 }
+	function flush() { if (blk != "") { if (title ~ /lindivert/) printf "%s", blk; else print "x" > foreign }; blk = ""; inreport = 0 }
 	/BUG: KCSAN/ { flush(); inreport = 1; title = $0 }
 	inreport { blk = blk $0 "\n"; if (n++ > 0 && $0 ~ /={20,}/) { n = 0; flush() }; next }
 	{ print }
