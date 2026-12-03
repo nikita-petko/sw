@@ -3,7 +3,6 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <spawn.h>
-#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/utsname.h>
@@ -22,6 +21,7 @@
 
 #include "../linux_shared/privileges.h"
 #include "embedded.h"
+#include "lindivert.h"
 #include "log.h"
 #include "lindivert_abi.h"
 
@@ -143,7 +143,7 @@ namespace {
 			return Check::failed;
 		}
 		uint32_t  version = 0;
-		const int result  = ::ioctl(fd, LINDIVERT_IOC_VERSION, &version);
+		const int result  = lindivert_get_abi_version(fd, &version);
 		const int saved	  = errno;
 		::close(fd);
 		if (result != 0)

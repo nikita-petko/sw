@@ -35,8 +35,10 @@ rule("backend.lindivert")
         if not target:is_plat("linux") then
             raise("the lindivert backend is only available on Linux")
         end
-        target:add("files", path.join(scriptdir, "backend.cc"), path.join(scriptdir, "module.cc"), path.join(scriptdir, "filter_program.cc"))
-        target:add("includedirs", scriptdir, path.join(scriptdir, "..", "..", "lindivert", "module", "include"))
+        target:add("files", path.join(scriptdir, "backend.cc"), path.join(scriptdir, "module.cc"), path.join(scriptdir, "filter_program.cc"),
+                   path.join(scriptdir, "..", "..", "lindivert", "library", "src", "abi.c"))
+        target:add("includedirs", scriptdir, path.join(scriptdir, "..", "..", "lindivert", "module", "include"),
+                   path.join(scriptdir, "..", "..", "lindivert", "library", "include"))
         target:add("defines", "LAGSW_BACKEND_LINDIVERT")
         target:add("files", path.join(scriptdir, "embedded.cc"))
 
