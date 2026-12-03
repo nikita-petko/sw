@@ -277,7 +277,7 @@ The module now lives in the standalone `lindivert` repository. The initial draft
 | (no equivalent) | `lindivert_get_abi_version(fd, &version)` | Diagnostic query for the current private ABI; `lindivert_open()` will negotiate compatibility itself. |
 | `WinDivertOpen(filter, layer, priority, flags)` | `lindivert_open(filter, options, error)` | Compiles and verifies the filter, negotiates ABI compatibility, configures the handle, installs the program and starts it. `lindivert_validate_filter()` provides validation without opening the device. |
 | `WinDivertRecv` / `RecvEx` | `lindivert_receive(handle, buffer, capacity, &length, &packet)` | Reads and consumes one ring slot; reports metadata. An undersized buffer consumes the packet and returns `EMSGSIZE` with the required captured length. |
-| `WinDivertSend` / `SendEx` | `lindivert_resume()` / `lindivert_resume_modified()` | Implemented for held packets; arbitrary packet injection remains planned. |
+| `WinDivertSend` / `SendEx` | `lindivert_resume()` / `lindivert_resume_modified()` / `lindivert_inject()` | Resume a held packet, resume it with modified bytes, or inject a new IPv4 packet on an interface. |
 | (no equivalent) | `lindivert_drop()`, `lindivert_verdict_batch()` | Drop or batch resume/modified-resume/drop verdicts for held packet ids. |
 | `WinDivertShutdown` | `lindivert_shutdown(handle, how)` | `RECV` ends ring publication after buffered packets drain; `SEND` fails open outstanding holds and rejects later verdicts; `BOTH` applies both. |
 | `WinDivertClose` | `lindivert_close(handle)` | Stops the module handle, releases held packets and unmaps/closes owned resources. |
