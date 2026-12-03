@@ -4,7 +4,8 @@ if is_plat("linux") and is_host("linux") then
         set_kind("binary")
         set_default(false)
         add_files("ring_test.cc")
-        add_includedirs("../../lindivert/module/include", "..")
+        add_includedirs("..")
+        add_packages("lindivert")
         add_tests("default")
     target_end()
 end

@@ -6,12 +6,17 @@
 //   swbench backend-load [--priority N]     checks check_privileges() (which loads the module) and opens and closes one channel
 //   swbench backend-api                      the parts of the backend contract that need no traffic
 #include <sys/resource.h>
+#include <poll.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +30,7 @@
 #include "module.h"
 #include "module_image.h"
 #include "packet_backend.h"
+#include "lindivert.h"
 
 namespace {
 std::atomic<bool> g_stop{false};
@@ -411,6 +417,159 @@ int run_backend_api(const std::vector<std::string>&)
 		first->close();
 		check(first->recv(buffer, sizeof(buffer), length, meta, error) == backend::IoStatus::closed, "recv after close reports closed");
 	}
+
+	if (second)
+		second->close();
+	if (sniffer)
+		sniffer->close();
+	if (forwarding)
+		forwarding->close();
+	if (everything)
+		everything->close();
+	if (out_only)
+		out_only->close();
+
+	struct lindivert_open_options shutdown_options = {};
+	shutdown_options.hold_ms = 500;
+	struct lindivert_filter_error shutdown_error = {};
+	lindivert_handle* shutdown_handle =
+		lindivert_open("outbound and udp.DstPort == 9000", &shutdown_options, &shutdown_error);
+	check(shutdown_handle != nullptr, "public library open succeeds for shutdown tests");
+	if (shutdown_handle)
+	{
+		const int udp = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+		check(udp >= 0, "UDP socket opens for shutdown coverage");
+		if (udp >= 0)
+		{
+			uint64_t param_value = 0;
+			check(lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_QUEUE_LENGTH, &param_value) == 0 &&
+					  param_value == 2048,
+				  "getparam reports the configured ring length");
+			check(lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_QUEUE_SIZE, &param_value) == 0 &&
+					  param_value == 2048 * (4096 - 48),
+				  "getparam reports ring payload capacity in bytes");
+			check(lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_QUEUE_TIME, &param_value) == 0 &&
+					  param_value == 500,
+				  "getparam reports the configured hold timeout");
+			check(lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_HOLD_MODE, &param_value) == 0 &&
+					  param_value == LINDIVERT_HOLD_MODE_HOLD,
+				  "getparam reports hold mode");
+			check(lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_OVERFLOW, &param_value) == 0 &&
+					  param_value == LINDIVERT_OVERFLOW_PASS,
+				  "getparam reports pass-on-overflow policy");
+			check(lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_ONCLOSE, &param_value) == 0 &&
+					  param_value == LINDIVERT_ONCLOSE_PASS,
+				  "getparam reports pass-on-close policy");
+			uint32_t abi_version = 0;
+			check(lindivert_get_abi_version(lindivert_fd(shutdown_handle), &abi_version) == 0 &&
+					  lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_VERSION, &param_value) == 0 &&
+					  param_value == abi_version,
+				  "getparam reports the module ABI version");
+			check(lindivert_setparam(shutdown_handle, LINDIVERT_PARAM_MAX_HELD, 2) == 0 &&
+					  lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_MAX_HELD, &param_value) == 0 &&
+					  param_value == 2,
+				  "setparam updates the held-packet limit");
+			errno = 0;
+			check(lindivert_setparam(shutdown_handle, LINDIVERT_PARAM_QUEUE_LENGTH, 64) == -1 &&
+					  errno == EOPNOTSUPP,
+				  "setparam refuses to resize the mapped ring");
+
+			sockaddr_in destination = {};
+			destination.sin_family = AF_INET;
+			destination.sin_port = htons(9000);
+			destination.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			const char payload[] = "lindivert shutdown";
+			check(sendto(udp, payload, sizeof(payload), 0, reinterpret_cast<sockaddr*>(&destination), sizeof(destination)) ==
+					  static_cast<ssize_t>(sizeof(payload)),
+				  "first shutdown test packet is sent");
+			pollfd ready = {};
+			ready.fd = lindivert_fd(shutdown_handle);
+			ready.events = POLLIN;
+			check(poll(&ready, 1, 1000) == 1 && (ready.revents & POLLIN), "held packet becomes readable before SEND shutdown");
+			uint8_t packet_bytes[4096] = {};
+			size_t packet_length = 0;
+			lindivert_packet packet = {};
+			const int received = lindivert_receive(shutdown_handle, packet_bytes, sizeof(packet_bytes), &packet_length, &packet);
+			check(received == 0 && (packet.flags & LINDIVERT_PACKET_F_HELD) && packet.id != 0,
+				  "first shutdown packet is held and has a verdict id");
+			const uint64_t first_id = packet.id;
+			check(lindivert_setparam(shutdown_handle, LINDIVERT_PARAM_QUEUE_TIME, 1) == 0 &&
+					  lindivert_getparam(shutdown_handle, LINDIVERT_PARAM_QUEUE_TIME, &param_value) == 0 &&
+					  param_value == 1,
+				  "setparam updates the timeout for future held packets");
+			std::this_thread::sleep_for(std::chrono::milliseconds(25));
+			lindivert_stats timeout_stats = {};
+			check(lindivert_get_stats(shutdown_handle, &timeout_stats) == 0 && timeout_stats.held_now == 1,
+				  "changing the hold timeout does not shorten an existing packet's deadline");
+
+			check(lindivert_setparam(shutdown_handle, LINDIVERT_PARAM_QUEUE_TIME, 30000) == 0,
+				  "future held packets use the updated timeout");
+			check(sendto(udp, payload, sizeof(payload), 0, reinterpret_cast<sockaddr*>(&destination), sizeof(destination)) ==
+					  static_cast<ssize_t>(sizeof(payload)),
+				  "second held packet is sent");
+			ready.revents = 0;
+			check(poll(&ready, 1, 1000) == 1 && (ready.revents & POLLIN), "second held packet becomes readable");
+			packet_length = 0;
+			packet = {};
+			const int second_received =
+				lindivert_receive(shutdown_handle, packet_bytes, sizeof(packet_bytes), &packet_length, &packet);
+			check(second_received == 0 && (packet.flags & LINDIVERT_PACKET_F_HELD) && packet.id != 0,
+				  "second packet is also held");
+			const uint64_t second_id = packet.id;
+
+			check(lindivert_setparam(shutdown_handle, LINDIVERT_PARAM_MAX_HELD, 1) == 0,
+				  "the held-packet limit can be lowered below the current count");
+			lindivert_stats before_limit = {};
+			const bool got_before_limit = lindivert_get_stats(shutdown_handle, &before_limit) == 0;
+			check(sendto(udp, payload, sizeof(payload), 0, reinterpret_cast<sockaddr*>(&destination), sizeof(destination)) ==
+					  static_cast<ssize_t>(sizeof(payload)),
+				  "packet over the lowered hold limit is sent");
+			lindivert_stats after_limit = {};
+			check(got_before_limit && lindivert_get_stats(shutdown_handle, &after_limit) == 0 && after_limit.held_now == 2 &&
+					  after_limit.pass_limit > before_limit.pass_limit,
+				  "lowering max_held preserves existing holds and passes new matches");
+
+			check(lindivert_shutdown(shutdown_handle, LINDIVERT_SHUTDOWN_SEND) == 0,
+				  "SEND shutdown succeeds");
+			lindivert_stats shutdown_stats = {};
+			check(lindivert_get_stats(shutdown_handle, &shutdown_stats) == 0 &&
+					  shutdown_stats.held_now == 0 && shutdown_stats.flushed >= 2,
+				  "SEND shutdown resumes outstanding held packets");
+			errno = 0;
+			check(lindivert_resume(shutdown_handle, first_id) == -1 && errno == ESHUTDOWN &&
+					  lindivert_resume(shutdown_handle, second_id) == -1 && errno == ESHUTDOWN,
+				  "verdict APIs reject sends after SEND shutdown");
+
+			errno = 0;
+			packet_length = 0;
+			check(lindivert_receive(shutdown_handle, packet_bytes, sizeof(packet_bytes), &packet_length, &packet) == -1 &&
+					  errno == EAGAIN,
+				  "SEND shutdown leaves receive enabled");
+
+			check(sendto(udp, payload, sizeof(payload), 0, reinterpret_cast<sockaddr*>(&destination), sizeof(destination)) ==
+					  static_cast<ssize_t>(sizeof(payload)),
+				  "second shutdown test packet is sent");
+			ready.revents = 0;
+			check(poll(&ready, 1, 1000) == 1 && (ready.revents & POLLIN), "unheld packet remains readable after SEND shutdown");
+			packet_length = 0;
+			const int unheld = lindivert_receive(shutdown_handle, packet_bytes, sizeof(packet_bytes), &packet_length, &packet);
+			check(unheld == 0 && packet.id == 0 && !(packet.flags & LINDIVERT_PACKET_F_HELD),
+				  "packets after SEND shutdown are copied without being held");
+
+			check(lindivert_shutdown(shutdown_handle, LINDIVERT_SHUTDOWN_RECV) == 0,
+				  "RECV shutdown succeeds after SEND shutdown");
+			packet_length = 1;
+			check(lindivert_receive(shutdown_handle, packet_bytes, sizeof(packet_bytes), &packet_length, &packet) == 0 &&
+					  packet_length == 0,
+				  "an empty, receive-shutdown ring returns EOF");
+			ready.revents = 0;
+			check(poll(&ready, 1, 0) == 1 && (ready.revents & POLLHUP),
+				  "poll reports hangup after RECV shutdown");
+			close(udp);
+		}
+		lindivert_close(shutdown_handle);
+	}
+
 	std::string reason;
 	check(backend::open_shape_stage(backend::ShapeSpec{}, reason) == nullptr && !reason.empty(),
 		  "there is no kernel shaping stage, with a reason");

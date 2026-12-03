@@ -1,6 +1,12 @@
 #include "packet_engine_util.h"
 
+#if defined(__linux__)
+#include <cerrno>
+#include <system_error>
+#include "lindivert.h"
+#else
 #include <cstdio>
+#endif
 #include <string>
 
 #include "log.h"
@@ -75,16 +81,27 @@ void log_state_line(size_t width, const std::string& text)
 
 std::string format_ipv4_address(uint32_t address)
 {
-	const auto* bytes	   = reinterpret_cast<const unsigned char*>(&address);
-	char		buffer[16] = {};
+#if defined(__linux__)
+	char buffer[16];
+	if (lindivert_format_ipv4_address(reinterpret_cast<const uint8_t*>(&address), buffer, sizeof(buffer)) < 0)
+		throw std::system_error(errno, std::generic_category(), "format IPv4 address");
+#else
+	const auto* bytes = reinterpret_cast<const unsigned char*>(&address);
+	char buffer[16] = {};
 	std::snprintf(buffer, sizeof(buffer), "%u.%u.%u.%u", bytes[0], bytes[1], bytes[2], bytes[3]);
+#endif
 	return buffer;
 }
 
 std::string format_ipv6_address(const uint32_t* address)
 {
-	const auto* bytes	   = reinterpret_cast<const unsigned char*>(address);
-	char		buffer[64] = {};
+#if defined(__linux__)
+	char buffer[40];
+	if (lindivert_format_ipv6_address(reinterpret_cast<const uint8_t*>(address), buffer, sizeof(buffer)) < 0)
+		throw std::system_error(errno, std::generic_category(), "format IPv6 address");
+#else
+	const auto* bytes = reinterpret_cast<const unsigned char*>(address);
+	char buffer[64] = {};
 	std::snprintf(buffer,
 				  sizeof(buffer),
 				  "%02x%02x:%02x%02x:%02x%02x:%02x%02x:%02x%02x:%02x%02x:%02x%02x:%02x%02x",
@@ -104,6 +121,7 @@ std::string format_ipv6_address(const uint32_t* address)
 				  bytes[13],
 				  bytes[14],
 				  bytes[15]);
+#endif
 	return buffer;
 }
 

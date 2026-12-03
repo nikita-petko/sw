@@ -17,6 +17,9 @@ target("lagsw")
     end)
 
     add_includedirs("../include")
+    if is_plat("linux") then
+        add_packages("lindivert")
+    end
 
     -- Compile-time feature toggles, defined in the root xmake.lua
     add_options("server_discovery", "region_enforcement", "passive_latency", "pcap_files", "desync_countdown", "forwarded_address_discovery", "backend_monitor", "net_monitor", "config_tui")

@@ -1,5 +1,28 @@
 #include "packet_headers.h"
 
+#if defined(__linux__)
+#include "lindivert.h"
+
+bool parse_packet(uint8_t* packet, uint32_t length, ParsedPacket& parsed)
+{
+	parsed = {};
+	struct lindivert_parsed_packet info = {};
+	if (lindivert_parse_packet(packet, length, &info) < 0)
+		return false;
+	if (info.ip_version == 4)
+		parsed.ipv4 = reinterpret_cast<Ipv4Header*>(packet);
+	else
+		parsed.ipv6 = reinterpret_cast<Ipv6Header*>(packet);
+	if (info.flags & LINDIVERT_PARSE_F_HAS_TRANSPORT)
+	{
+		if (info.protocol == 6)
+			parsed.tcp = reinterpret_cast<TcpHeader*>(packet + info.transport_offset);
+		else if (info.protocol == 17)
+			parsed.udp = reinterpret_cast<UdpHeader*>(packet + info.transport_offset);
+	}
+	return true;
+}
+#else
 #include <cstring>
 
 namespace {
@@ -25,16 +48,14 @@ bool parse_ipv4(uint8_t* packet, uint32_t length, ParsedPacket& parsed)
 {
 	if (length < sizeof(Ipv4Header))
 		return false;
-	auto*		   header		 = reinterpret_cast<Ipv4Header*>(packet);
+	auto* header = reinterpret_cast<Ipv4Header*>(packet);
 	const uint32_t header_length = static_cast<uint32_t>(header->HdrLength) * 4;
-	uint32_t	   total_length	 = static_cast<uint32_t>(((header->Length & 0xFF) << 8) | (header->Length >> 8));
-	// Outbound packets with large send offload carry a zero length field; the captured length is authoritative.
+	uint32_t total_length = static_cast<uint32_t>(((header->Length & 0xFF) << 8) | (header->Length >> 8));
 	if (total_length == 0)
 		total_length = length;
 	if (header->HdrLength < 5 || header_length > length || total_length < header_length || total_length > length)
 		return false;
 	parsed.ipv4 = header;
-	// bits other than the DF/MF flags hold the fragment offset (network byte order)
 	const bool fragmented = (header->FragOff0 & 0xFF1F) != 0;
 	locate_transport(packet, header_length, total_length, header->Protocol, fragmented, parsed);
 	return true;
@@ -44,39 +65,37 @@ bool parse_ipv6(uint8_t* packet, uint32_t length, ParsedPacket& parsed)
 {
 	if (length < sizeof(Ipv6Header))
 		return false;
-	auto*		   header	 = reinterpret_cast<Ipv6Header*>(packet);
-	uint32_t	   payload	 = static_cast<uint32_t>(((header->Length & 0xFF) << 8) | (header->Length >> 8));
-	// A zero payload length with trailing data is a large send offload (or jumbo) packet.
+	auto* header = reinterpret_cast<Ipv6Header*>(packet);
+	uint32_t payload = static_cast<uint32_t>(((header->Length & 0xFF) << 8) | (header->Length >> 8));
 	if (payload == 0 && length > sizeof(Ipv6Header))
 		payload = length - static_cast<uint32_t>(sizeof(Ipv6Header));
-	const uint32_t total	 = static_cast<uint32_t>(sizeof(Ipv6Header)) + payload;
+	const uint32_t total = static_cast<uint32_t>(sizeof(Ipv6Header)) + payload;
 	if (total > length)
 		return false;
-	parsed.ipv6			= header;
-	uint8_t	 next		= header->NextHdr;
-	uint32_t offset		= sizeof(Ipv6Header);
-	bool	 fragmented = false;
+	parsed.ipv6 = header;
+	uint8_t next = header->NextHdr;
+	uint32_t offset = sizeof(Ipv6Header);
+	bool fragmented = false;
 	for (;;)
 	{
 		uint32_t extension_length = 0;
 		switch (next)
 		{
-			case 0:	 // hop-by-hop options
-			case 43: // routing
-			case 60: // destination options
+			case 0:
+			case 43:
+			case 60:
 				if (offset + 2 > total)
 					return true;
 				extension_length = (static_cast<uint32_t>(packet[offset + 1]) + 1) * 8;
 				break;
-			case 44: // fragment
+			case 44:
 				if (offset + 8 > total)
 					return true;
-				// 13-bit fragment offset spans byte 2 and the top 5 bits of byte 3
 				if (packet[offset + 2] != 0 || (packet[offset + 3] & 0xF8) != 0)
 					fragmented = true;
 				extension_length = 8;
 				break;
-			case 51: // authentication header
+			case 51:
 				if (offset + 2 > total)
 					return true;
 				extension_length = (static_cast<uint32_t>(packet[offset + 1]) + 2) * 4;
@@ -108,6 +127,7 @@ bool parse_packet(uint8_t* packet, uint32_t length, ParsedPacket& parsed)
 			return false;
 	}
 }
+#endif
 
 bool parse_packet(const uint8_t* packet, uint32_t length, ParsedPacket& parsed)
 {

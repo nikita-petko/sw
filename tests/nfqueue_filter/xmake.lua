@@ -1,12 +1,12 @@
 -- Unit tests for the nftables filter compiler and the nf_tables netlink batch builder. Both use POSIX headers (and libnftnl/libmnl
 -- for the batch builder), so the suites are skipped on Windows. Run with `xmake test nfqueue_filter_test` / `xmake test nft_batch_test`.
-if not is_os("windows") then
+if is_plat("linux") and is_host("linux") then
     target("nfqueue_filter_test")
         set_kind("binary")
         set_default(false)
         add_files("nfqueue_filter_test.cc")
-        add_files("../../backends/linux_shared/filter_lexer.cc", "../../backends/linux_shared/filter_parser.cc", "../../backends/linux_shared/filter_compiler.cc")
         add_includedirs("../../backends/linux_shared", "../../backends/nfqueue", "..")
+        add_packages("lindivert")
         add_tests("default")
     target_end()
 
@@ -14,8 +14,9 @@ if not is_os("windows") then
         set_kind("binary")
         set_default(false)
         add_files("nft_batch_test.cc")
-        add_files("../../backends/linux_shared/filter_lexer.cc", "../../backends/linux_shared/filter_parser.cc", "../../backends/linux_shared/filter_compiler.cc", "../../backends/nfqueue/nft_batch.cc")
+        add_files("../../backends/nfqueue/nft_batch.cc")
         add_includedirs("../../backends/linux_shared", "../../backends/nfqueue", "..")
+        add_packages("lindivert")
         add_syslinks("nftnl", "mnl")
         add_tests("default")
     target_end()
@@ -24,8 +25,9 @@ if not is_os("windows") then
         set_kind("binary")
         set_default(false)
         add_files("shaper_plan_test.cc")
-        add_files("../../backends/linux_shared/filter_lexer.cc", "../../backends/linux_shared/filter_parser.cc", "../../backends/linux_shared/filter_compiler.cc", "../../backends/nfqueue/shaper_plan.cc")
+        add_files("../../backends/nfqueue/shaper_plan.cc")
         add_includedirs("../../backends/linux_shared", "../../backends/nfqueue", "..")
+        add_packages("lindivert")
         add_tests("default")
     target_end()
 

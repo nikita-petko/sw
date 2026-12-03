@@ -4,7 +4,6 @@
 // packet and without nftables.
 #include <poll.h>
 #include <sys/eventfd.h>
-#include <sys/ioctl.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -15,14 +14,11 @@
 #include <mutex>
 #include <vector>
 
-#include "filter_program.h"
 #include "lindivert.h"
 #include "log.h"
 #include "module.h"
 #include "packet_backend.h"
 #include "payload_hash.h"
-#include "lindivert_abi.h"
-#include "internal.h"
 
 #include "../linux_shared/privileges.h"
 
@@ -59,11 +55,11 @@ namespace {
 				text += " + ";
 			text += name;
 		};
-		if (layers & LINDIVERT_OPEN_LOCAL_IN)
+		if (layers & LINDIVERT_HOOK_MASK_LOCAL_IN)
 			add("input");
-		if (layers & LINDIVERT_OPEN_LOCAL_OUT)
+		if (layers & LINDIVERT_HOOK_MASK_LOCAL_OUT)
 			add("output");
-		if (layers & LINDIVERT_OPEN_FORWARD)
+		if (layers & LINDIVERT_HOOK_MASK_FORWARD)
 			add("forward");
 		return text.empty() ? "no hook" : text + (text.find('+') == std::string::npos ? " hook" : " hooks");
 	}
@@ -79,7 +75,7 @@ namespace {
 
 		~LindivertChannel() override { close(); }
 
-		bool start(const OpenOptions& options, const lindivertf::Program& program, std::string& error)
+		bool start(const OpenOptions& options, std::string& error)
 		{
 			event_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 			if (event_fd_ < 0)
@@ -88,35 +84,37 @@ namespace {
 				return false;
 			}
 
-			std::vector<lindivert_program_set> sets;
-			sets.reserve(program.sets.size());
-			for (const lindivertf::SetData& set : program.sets)
+			lindivert_open_options library_options = {};
+			library_options.flags = sniff_ ? LINDIVERT_FLAG_SNIFF : 0;
+			if (options.forward)
+				library_options.flags |= LINDIVERT_FLAG_FORWARD_ONLY;
+			else if (options.include_forward)
+				library_options.flags |= LINDIVERT_FLAG_INCLUDE_FORWARD;
+			library_options.priority = options.priority;
+			library_options.slots = kSlots;
+			library_options.slot_bytes = kSlotBytes;
+			library_options.hold_ms = kHoldMs;
+			library_options.max_held = kMaxHeld;
+			lindivert_filter_error filter_error = {};
+			handle_ = lindivert_open(options.filter.c_str(), &library_options, &filter_error);
+			if (handle_ == nullptr)
 			{
-				const uint32_t per_element = set.kind == LINDIVERT_SET_PORTS ? 2 : 1;
-				sets.push_back({set.kind, static_cast<uint32_t>(set.elems.size() / per_element), set.elems.data()});
-			}
-			const lindivert_program compiled = {
-				program.insns.data(),
-				static_cast<uint32_t>(program.insns.size()),
-				sets.data(),
-				static_cast<uint32_t>(sets.size()),
-				program.layers,
-			};
-			const lindivert_open_config config = {
-				kSlots,
-				kSlotBytes,
-				options.priority,
-				kHoldMs,
-				kMaxHeld,
-				sniff_ ? 1 : 0,
-			};
-			if (lindivert_open_program(&config, &compiled, &handle_) < 0)
-			{
-				error = std::string("opening Lindivert handle failed: ") + std::strerror(errno) +
-						(errno == EPERM ? " (CAP_NET_ADMIN is required)" : "");
+				if (filter_error.message[0] != '\0')
+					error = std::string(filter_error.message) + " (at position " + std::to_string(filter_error.position) + ")";
+				else
+					error = std::string("opening Lindivert handle failed: ") + std::strerror(errno) +
+							(errno == EPERM ? " (CAP_NET_ADMIN is required)" : "");
 				return false;
 			}
-			description_ = describe_layers(program.layers);
+			uint32_t hooks = 0;
+			if (lindivert_get_hooks(handle_, &hooks) < 0)
+			{
+				error = std::string("querying Lindivert hooks failed: ") + std::strerror(errno);
+				lindivert_close(handle_);
+				handle_ = nullptr;
+				return false;
+			}
+			description_ = describe_layers(hooks);
 			std::lock_guard<std::mutex> lock(channels_mutex);
 			channels.push_back(this);
 			return true;
@@ -203,7 +201,7 @@ namespace {
 				sent = length;
 				return IoStatus::ok;
 			}
-			lindivert_verdict  item	  = make_resume(packet, length, meta);
+			lindivert_verdict_item item = make_resume(packet, length, meta);
 			const IoStatus status = submit(&item, 1, error);
 			if (status != IoStatus::ok)
 				return status;
@@ -224,12 +222,12 @@ namespace {
 			}
 			if (count >= 2)
 				LOG_DEBUG("lindivert channel: batch resume of %zu packets", count);
-			std::vector<lindivert_verdict> verdicts(count);
+			std::vector<lindivert_verdict_item> verdicts(count);
 			for (size_t index = 0; index < count; ++index)
 				verdicts[index] = make_resume(items[index].packet, items[index].length, *items[index].meta);
-			for (size_t first = 0; first < count; first += LINDIVERT_MAX_VERDICTS)
+			for (size_t first = 0; first < count; first += LINDIVERT_MAX_VERDICT_BATCH)
 			{
-				const size_t   chunk = std::min<size_t>(LINDIVERT_MAX_VERDICTS, count - first);
+				const size_t   chunk = std::min<size_t>(LINDIVERT_MAX_VERDICT_BATCH, count - first);
 				std::string	   error;
 				const IoStatus status = submit(verdicts.data() + first, chunk, error);
 				for (size_t index = first; index < first + chunk; ++index)
@@ -250,9 +248,9 @@ namespace {
 		{
 			if (sniff_)
 				return;
-			lindivert_verdict item = {};
+			lindivert_verdict_item item = {};
 			item.id			   = reinterpret_cast<const NativeMeta*>(meta.native)->id;
-			item.verdict	   = LINDIVERT_V_DROP;
+			item.action		   = LINDIVERT_ACTION_DROP;
 			std::string error;
 			if (submit(&item, 1, error) == IoStatus::ok && item.status != 0 && item.status != ENOENT)
 				LOG_WARN("lindivert channel: dropping packet %llu failed: %s",
@@ -304,38 +302,34 @@ namespace {
 	private:
 		// An unchanged packet resumes as it is, so the kernel keeps its offload and checksum state; changed bytes replace it. The engine
 		// has already recomputed the checksums of what it changed.
-		lindivert_verdict make_resume(const uint8_t* packet, uint32_t length, const PacketMeta& meta) const
+		lindivert_verdict_item make_resume(const uint8_t* packet, uint32_t length, const PacketMeta& meta) const
 		{
 			const NativeMeta* native  = reinterpret_cast<const NativeMeta*>(meta.native);
-			lindivert_verdict	  verdict = {};
-			verdict.id				  = native->id;
+			lindivert_verdict_item verdict = {};
+			verdict.id = native->id;
 			if (length == native->length && hash_payload(packet, length) == native->payload_hash)
 			{
-				verdict.verdict = LINDIVERT_V_RESUME;
+				verdict.action = LINDIVERT_ACTION_RESUME;
 				return verdict;
 			}
-			verdict.verdict = LINDIVERT_V_RESUME_MOD;
-			verdict.data	= static_cast<__u64>(reinterpret_cast<uintptr_t>(packet));
-			verdict.len		= length;
+			verdict.action = LINDIVERT_ACTION_RESUME_MODIFIED;
+			verdict.data = packet;
+			verdict.length = length;
 			return verdict;
 		}
 
-		IoStatus submit(lindivert_verdict* items, size_t count, std::string& error)
+		IoStatus submit(lindivert_verdict_item* items, size_t count, std::string& error)
 		{
-			lindivert_verdict_args args = {};
-			args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
-			args.count				= static_cast<__u32>(count);
-			const int fd = lindivert_fd(handle_);
-			if (fd < 0 || ::ioctl(fd, LINDIVERT_IOC_VERDICT, &args) < 0)
+			if (lindivert_verdict_batch(handle_, items, count) < 0)
 			{
-				error = std::string("LINDIVERT_IOC_VERDICT failed: ") + std::strerror(errno);
+				error = std::string("submitting Lindivert verdicts failed: ") + std::strerror(errno);
 				LOG_ERROR("lindivert channel: %s", error.c_str());
 				return IoStatus::error;
 			}
 			return IoStatus::ok;
 		}
 
-		IoStatus finish(const lindivert_verdict& item, uint32_t length, uint32_t& sent, std::string& error)
+		IoStatus finish(const lindivert_verdict_item& item, uint32_t length, uint32_t& sent, std::string& error)
 		{
 			if (item.status == 0)
 			{
@@ -362,9 +356,9 @@ namespace {
 
 		void resume_unchanged(uint64_t id)
 		{
-			lindivert_verdict item = {};
+			lindivert_verdict_item item = {};
 			item.id			   = id;
-			item.verdict	   = LINDIVERT_V_RESUME;
+			item.action		   = LINDIVERT_ACTION_RESUME;
 			std::string ignored;
 			submit(&item, 1, ignored);
 		}
@@ -409,32 +403,13 @@ bool check_privileges(std::string& error)
 
 std::unique_ptr<PacketChannel> open(const OpenOptions& options, std::string& error)
 {
-	lindivertf::Program program;
-	uint32_t	   position = 0;
-	if (!lindivertf::compile_program(options.filter, program, error, position, options.forward, options.include_forward))
-	{
-		error += " (at position " + std::to_string(position) + ")";
-		LOG_ERROR_GROUP(logging::group::lindivert_filter, "could not compile filter '%s': %s", options.filter.c_str(), error.c_str());
-		return nullptr;
-	}
-	if (const std::string refusal = lindivertf::verify_program(program); !refusal.empty())
-	{
-		error = refusal;
-		LOG_ERROR_GROUP(logging::group::lindivert_filter, "filter '%s' cannot be used: %s", options.filter.c_str(), error.c_str());
-		return nullptr;
-	}
-	LOG_DEBUG_GROUP(logging::group::lindivert_filter,
-					"compiled filter '%s' (forward = %d, include_forward = %d) into %zu instruction(s), %zu set(s), %s",
-					options.filter.c_str(),
-					options.forward ? 1 : 0,
-					options.include_forward ? 1 : 0,
-					program.insns.size(),
-					program.sets.size(),
-					describe_layers(program.layers).c_str());
 	auto channel = std::make_unique<LindivertChannel>(options.sniff);
-	if (!channel->start(options, program, error))
+	if (!channel->start(options, error))
 	{
-		LOG_ERROR("lindivert: could not open a channel for filter '%s': %s", options.filter.c_str(), error.c_str());
+		LOG_ERROR_GROUP(logging::group::lindivert_filter,
+						"could not open a channel for filter '%s': %s",
+						options.filter.c_str(),
+						error.c_str());
 		return nullptr;
 	}
 	LOG_DEBUG("lindivert: opened a %s channel on %s for filter '%s' (priority %d)",
@@ -457,17 +432,13 @@ std::unique_ptr<ShapeStage> open_shape_stage(const ShapeSpec&, std::string& reas
 
 bool validate_filter(const std::string& filter, bool forward, std::string& error, uint32_t& position)
 {
-	lindivertf::Program program;
-	if (!lindivertf::compile_program(filter, program, error, position, forward, false))
-		return false;
-	const std::string refusal = lindivertf::verify_program(program);
-	if (!refusal.empty())
-	{
-		error	 = refusal;
-		position = 0;
-		return false;
-	}
-	return true;
+	lindivert_filter_error filter_error = {};
+	const uint32_t flags = forward ? LINDIVERT_FLAG_FORWARD_ONLY : 0;
+	if (lindivert_validate_filter(filter.c_str(), flags, &filter_error) == 0)
+		return true;
+	error = filter_error.message;
+	position = filter_error.position;
+	return false;
 }
 
 #ifdef LAGSW_FEATURE_BACKEND_MONITOR

@@ -1,5 +1,5 @@
 // Unit tests of the lindivert filter VM (lindivert/module/include/lindivert_vm.h) and of the compiler that produces its programs
-// (backends/lindivert/filter_program.cc). No root, no module: this is the same code the kernel runs. The differential test compares compiled
+// (lindivert/library/src/filter_program.cc). No root, no module: this is the same code the kernel runs. The differential test compares compiled
 // programs with a reference evaluator that reads the filter's syntax tree directly.
 #include <chrono>
 #include <cstddef>

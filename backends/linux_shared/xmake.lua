@@ -8,9 +8,10 @@ rule("backend.linux_shared")
         if not target:is_plat("linux") then
             raise("the Linux backends are only available on Linux")
         end
-        for _, name in ipairs({"filter_lexer", "filter_parser", "filter_compiler", "filters", "checksums", "privileges"}) do
+        for _, name in ipairs({"filters", "checksums", "privileges"}) do
             target:add("files", path.join(scriptdir, name .. ".cc"))
         end
         target:add("includedirs", scriptdir)
+        target:add("packages", "lindivert")
     end)
 rule_end()

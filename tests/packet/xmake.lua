@@ -7,6 +7,9 @@ local function unit_test(name, sources)
         add_files(name .. ".cc", "../support/platform_stub.cc", "../../src/log/*.cc")
         add_files(sources)
         add_includedirs("../../include", "../../src", "..")
+        if is_plat("linux") then
+            add_packages("lindivert")
+        end
         add_options("server_discovery", "region_enforcement", "passive_latency", "pcap_files", "desync_countdown", "forwarded_address_discovery", "backend_monitor", "net_monitor")
         add_tests("default")
     target_end()

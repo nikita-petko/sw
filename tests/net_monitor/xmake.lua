@@ -7,8 +7,12 @@ if has_config("net_monitor") then
         set_rundir(os.projectdir())
         add_files("net_monitor_test.cc", "../engine/fakes.cc", "../support/platform_stub.cc")
         add_files("../../src/net_monitor/*.cc")
-        add_files("../../src/log/*.cc", "../../src/format.cc", "../../src/packet_headers.cc", "../../src/packet_mode/*.cc", "../../src/passive_latency/*.cc", "../../src/packet_engine/*.cc")
+        add_files("../../src/log/*.cc", "../../src/format.cc", "../../src/packet_headers.cc",
+                  "../../src/packet_mode/*.cc", "../../src/passive_latency/*.cc", "../../src/packet_engine/*.cc")
         add_includedirs("../../include", "../../src", "..", "../engine")
+        if is_plat("linux") then
+            add_packages("lindivert")
+        end
         add_defines("LAGSW_NET_MONITOR_TESTING")
         add_options("server_discovery", "region_enforcement", "passive_latency", "pcap_files", "desync_countdown", "forwarded_address_discovery", "backend_monitor", "net_monitor")
         if not is_os("windows") then
