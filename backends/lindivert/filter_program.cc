@@ -178,7 +178,7 @@ int install_program(int fd, const Program& program)
 	args.n_insns			= static_cast<__u32>(program.insns.size());
 	args.n_sets				= static_cast<__u32>(descs.size());
 	args.sets				= static_cast<__u64>(reinterpret_cast<uintptr_t>(descs.data()));
-	return ioctl(fd, SWDIVERT_IOC_SET_PROGRAM, &args);
+	return ioctl(fd, LINDIVERT_IOC_SET_PROGRAM, &args);
 }
 
 std::string verify_program(const Program& program)

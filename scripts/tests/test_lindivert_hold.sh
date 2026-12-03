@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Phase 3 tests of the swdivert module (pocs/linux_kernel_module_backend.md): holding packets, resuming and dropping them, and
+# Phase 3 tests of the lindivert module (pocs/linux_kernel_module_backend.md): holding packets, resuming and dropping them, and
 # what happens when the reader dies, stalls or a device disappears. It builds a client - gateway - server rig out of network
 # namespaces (the script re-runs itself in a new network namespace, so the host's networking is not touched), loads the module,
 # runs the scenarios and unloads it again.
 #
-# usage: scripts/tests/test_lindivert_hold.sh SWDIVERT.KO SWBENCH [test-name ...]       (as root; test_lindivert_hold_vm.sh runs it in a VM)
+# usage: scripts/tests/test_lindivert_hold.sh LINDIVERT.KO SWBENCH [test-name ...]       (as root; test_lindivert_hold_vm.sh runs it in a VM)
 # Env:   SWT_NFQ=0 skips the NFQUEUE comparison.
 set -u
 
@@ -138,8 +138,8 @@ flood_bg() {
 	BG_PIDS+=("$FLOOD_PID")
 }
 
-set_param() { echo "$2" > "/sys/module/swdivert/parameters/$1"; }
-module_refs() { lsmod | awk '$1 == "swdivert" {print $3}'; }
+set_param() { echo "$2" > "/sys/module/lindivert/parameters/$1"; }
+module_refs() { lsmod | awk '$1 == "lindivert" {print $3}'; }
 STRESS_TESTS="stress_teardown stress_chains stress_churn stress_limits edge reload hotplug faultinj"
 want_test() {
 	[ "${#only[@]}" -eq 0 ] && return 0
@@ -752,32 +752,32 @@ t_backend_api() {
 t_backend_load() {
 	local release extra
 	release="$(uname -r)"
-	rmmod swdivert 2> /dev/null
-	check "the module is not loaded (precondition)" test ! -e /dev/swdivert
+	rmmod lindivert 2> /dev/null
+	check "the module is not loaded (precondition)" test ! -e /dev/lindivert
 
 	LAGSW_LINDIVERT_PATH="$ko" LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
 	check "insmod path: check_privileges loaded the module and a channel opened ($(cat "$tmp/load.out") $(head -c 120 "$tmp/load.err"))" eq "$?/$(kv "$tmp/load.out" backend_opened)" "0/1"
-	check "unload on exit: the module this process loaded is gone again" test -z "$(lsmod | awk '$1 == "swdivert"')"
+	check "unload on exit: the module this process loaded is gone again" test -z "$(lsmod | awk '$1 == "lindivert"')"
 
 	LAGSW_LINDIVERT_PATH="$ko" "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
-	check "without the unload request the module stays loaded" test -n "$(lsmod | awk '$1 == "swdivert"')"
+	check "without the unload request the module stays loaded" test -n "$(lsmod | awk '$1 == "lindivert"')"
 	LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
-	check "a module somebody else loaded is never unloaded, even when asked to" test -n "$(lsmod | awk '$1 == "swdivert"')"
-	rmmod swdivert 2> /dev/null
+	check "a module somebody else loaded is never unloaded, even when asked to" test -n "$(lsmod | awk '$1 == "lindivert"')"
+	rmmod lindivert 2> /dev/null
 
 	extra="/usr/lib/modules/$release/extra"
 	[ -d "/usr/lib/modules/$release" ] || extra="/lib/modules/$release/extra"
-	mkdir -p "$extra" && cp "$ko" "$extra/swdivert.ko" && depmod "$release" 2> /dev/null
+	mkdir -p "$extra" && cp "$ko" "$extra/lindivert.ko" && depmod "$release" 2> /dev/null
 	"$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
 	check "modprobe path: an installed module is loaded without any path ($(cat "$tmp/load.out") $(head -c 120 "$tmp/load.err"))" eq "$?/$(kv "$tmp/load.out" backend_opened)" "0/1"
-	rmmod swdivert 2> /dev/null
-	rm -f "$extra/swdivert.ko"; depmod "$release" 2> /dev/null
+	rmmod lindivert 2> /dev/null
+	rm -f "$extra/lindivert.ko"; depmod "$release" 2> /dev/null
 
-	# An explicit path is used alone: swdivert.ko sits next to swbench here, and must not be loaded instead of the one asked for
-	LAGSW_LINDIVERT_PATH=/nonexistent/swdivert.ko "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
+	# An explicit path is used alone: lindivert.ko sits next to swbench here, and must not be loaded instead of the one asked for
+	LAGSW_LINDIVERT_PATH=/nonexistent/lindivert.ko "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
 	local rc=$?
 	check "a module that cannot be loaded is a startup error (exit $rc) that says what to run" eq "$rc" 3
-	check "... and the message names modprobe and insmod ($(kv "$tmp/load.out" backend_privileges): $(grep -o 'backend_error=.*' "$tmp/load.out" | head -c 160))" grep -q 'modprobe swdivert.*insmod' "$tmp/load.out"
+	check "... and the message names modprobe and insmod ($(kv "$tmp/load.out" backend_privileges): $(grep -o 'backend_error=.*' "$tmp/load.out" | head -c 160))" grep -q 'modprobe lindivert.*insmod' "$tmp/load.out"
 	insmod "$ko" 2> "$tmp/load.err" || bad "could not load the module again: $(cat "$tmp/load.err")"
 }
 
@@ -787,20 +787,20 @@ t_backend_load() {
 t_backend_image() {
 	local dir loaded v
 	dir="$(dirname "$swbench")"
-	loaded() { lsmod | awk '$1 == "swdivert" {found = 1} END {exit !found}'; }
-	rmmod swdivert 2> /dev/null
-	check "the module is not loaded (precondition)" test ! -e /dev/swdivert
+	loaded() { lsmod | awk '$1 == "lindivert" {found = 1} END {exit !found}'; }
+	rmmod lindivert 2> /dev/null
+	check "the module is not loaded (precondition)" test ! -e /dev/lindivert
 
 	if [ -f "$dir/stripped.ko" ]; then
 		"$swbench" backend-image "$dir/stripped.ko" > "$tmp/image.out" 2> "$tmp/image.err"
 		check "stripped module (what the build embeds): loaded from memory ($(cat "$tmp/image.out"))" eq "$?/$(kv "$tmp/image.out" image_status)" "0/loaded"
-		for v in $(seq 1 60); do [ -c /dev/swdivert ] && break; sleep 0.05; done
-		check "... and its device appears" test -c /dev/swdivert
+		for v in $(seq 1 60); do [ -c /dev/lindivert ] && break; sleep 0.05; done
+		check "... and its device appears" test -c /dev/lindivert
 		"$swbench" backend-image "$dir/stripped.ko" > "$tmp/image.out" 2> "$tmp/image.err"
 		check "loading it again is reported as already loaded, not as a failure" eq "$?/$(kv "$tmp/image.out" image_status)" "0/already"
 		"$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
 		check "the loaded module works: a channel opens through the backend" eq "$?/$(kv "$tmp/load.out" backend_opened)" "0/1"
-		rmmod swdivert 2> "$tmp/rmmod.err" || bad "rmmod failed: $(cat "$tmp/rmmod.err")"
+		rmmod lindivert 2> "$tmp/rmmod.err" || bad "rmmod failed: $(cat "$tmp/rmmod.err")"
 	else
 		bad "no stripped module variant prepared"
 	fi
@@ -808,7 +808,7 @@ t_backend_image() {
 	if [ -f "$dir/signed.ko" ]; then
 		"$swbench" backend-image "$dir/signed.ko" > "$tmp/image.out" 2> "$tmp/image.err"
 		check "module signed with an unknown key: loads where signatures are not enforced ($(kv "$tmp/image.out" image_status): $(kv "$tmp/image.out" image_error))" eq "$?/$(kv "$tmp/image.out" image_status)" "0/loaded"
-		rmmod swdivert 2> /dev/null
+		rmmod lindivert 2> /dev/null
 	else
 		echo "  (no signed variant: the host has no kernel signing tool or openssl)"
 	fi
@@ -818,7 +818,7 @@ t_backend_image() {
 		"$swbench" backend-image "$dir/$v.ko" > "$tmp/image.out" 2> "$tmp/image.err"
 		local rc=$?
 		check "$v: refused with an explanation ($(kv "$tmp/image.out" image_status): $(grep -o 'image_error=.*' "$tmp/image.out" | head -c 150))" eq "$rc/$(kv "$tmp/image.out" image_status)" "1/failed"
-		check "$v: nothing was left loaded" test ! -e /dev/swdivert -a -z "$(lsmod | awk '$1 == "swdivert"')"
+		check "$v: nothing was left loaded" test ! -e /dev/lindivert -a -z "$(lsmod | awk '$1 == "lindivert"')"
 	done
 	"$swbench" backend-image "$dir/other_kernel.ko" > "$tmp/image.out" 2> /dev/null
 	check "a module built for another kernel says so and where to look" grep -q 'built for kernel .*not for the running kernel.*dmesg' "$tmp/image.out"
@@ -829,25 +829,25 @@ t_backend_image() {
 }
 
 # Loading a module takes CAP_SYS_MODULE, not root: a lagsw with `setcap cap_net_admin,cap_sys_module+ep` loads the module it carries and
-# runs as an ordinary user. Tested with setpriv standing in for file capabilities. The kernel creates /dev/swdivert root-only and the udev
-# rule (scripts/package/linux/70-swdivert.rules) gives it to a group a moment later; there is no udev in the VM, so a background loop does
+# runs as an ordinary user. Tested with setpriv standing in for file capabilities. The kernel creates /dev/lindivert root-only and the udev
+# rule (scripts/package/linux/70-lindivert.rules) gives it to a group a moment later; there is no udev in the VM, so a background loop does
 # what the rule does (chgrp, chmod 0660) a little after the node appears, which is also the race lagsw has to wait out.
 t_backend_caps() {
 	local user_in_group=(setpriv --reuid=1000 --regid=1500 --clear-groups) user_outside=(setpriv --reuid=1001 --regid=1001 --clear-groups) rc started elapsed
 	local caps=(--inh-caps=+net_admin,+sys_module --ambient-caps=+net_admin,+sys_module)
-	rmmod swdivert 2> /dev/null
+	rmmod lindivert 2> /dev/null
 	chmod 755 "$(dirname "$swbench")" 2> /dev/null
 
-	( for _ in $(seq 1 600); do [ -c /dev/swdivert ] && break; sleep 0.01; done; sleep 0.4; chgrp 1500 /dev/swdivert; chmod 0660 /dev/swdivert ) &
+	( for _ in $(seq 1 600); do [ -c /dev/lindivert ] && break; sleep 0.01; done; sleep 0.4; chgrp 1500 /dev/lindivert; chmod 0660 /dev/lindivert ) &
 	local udev_pid=$!
 	"${user_in_group[@]}" "${caps[@]}" env LAGSW_LINDIVERT_PATH="$ko" LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
 	rc=$?
 	wait "$udev_pid" 2> /dev/null
 	check "a member of the device's group with CAP_NET_ADMIN and CAP_SYS_MODULE, not root, loads the module and opens a channel although the node only gets its group 0.4 s after it appears (exit $rc: $(cat "$tmp/caps.out") $(head -c 120 "$tmp/caps.err"))" eq "$rc/$(kv "$tmp/caps.out" backend_opened)" "0/1"
-	check "... and unloads it again on exit, which needs the same capability" test -z "$(lsmod | awk '$1 == "swdivert"')"
+	check "... and unloads it again on exit, which needs the same capability" test -z "$(lsmod | awk '$1 == "lindivert"')"
 
 	# Not in the group: the node stays root-only for this user, and the refusal comes after the bounded wait with the way out
-	( for _ in $(seq 1 600); do [ -c /dev/swdivert ] && break; sleep 0.01; done; sleep 0.4; chgrp 1500 /dev/swdivert; chmod 0660 /dev/swdivert ) &
+	( for _ in $(seq 1 600); do [ -c /dev/lindivert ] && break; sleep 0.01; done; sleep 0.4; chgrp 1500 /dev/lindivert; chmod 0660 /dev/lindivert ) &
 	udev_pid=$!
 	started=$(date +%s.%N)
 	"${user_outside[@]}" "${caps[@]}" env LAGSW_LINDIVERT_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
@@ -857,20 +857,20 @@ t_backend_caps() {
 	check "a user outside the group is refused (exit $rc after $elapsed s)" eq "$rc" 3
 	check "... with the udev rule and the script that installs it named ($(grep -o 'backend_error=.*' "$tmp/caps.out" | head -c 150))" grep -q 'udev rule.*setup_lindivert_access.sh' "$tmp/caps.out"
 	check "... after waiting for udev, but not for ever ($elapsed s)" test "${elapsed%.*}" -ge 1 -a "${elapsed%.*}" -le 6
-	rmmod swdivert 2> /dev/null
+	rmmod lindivert 2> /dev/null
 
 	"${user_in_group[@]}" --inh-caps=+net_admin --ambient-caps=+net_admin env LAGSW_LINDIVERT_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
 	rc=$?
 	check "a user without CAP_SYS_MODULE is told what is missing and nothing is loaded (exit $rc)" eq "$rc" 3
 	check "... the message names the capability and how to grant it ($(grep -o 'backend_error=.*' "$tmp/caps.out" | head -c 170))" grep -q 'CAP_SYS_MODULE.*setcap' "$tmp/caps.out"
-	check "... and the module is still not loaded" test -z "$(lsmod | awk '$1 == "swdivert"')"
+	check "... and the module is still not loaded" test -z "$(lsmod | awk '$1 == "lindivert"')"
 
 	# Root whose bounding set lacks the capability (a container, a hardened service): the kernel's refusal is explained
 	setpriv --bounding-set=-sys_module env LAGSW_LINDIVERT_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
 	rc=$?
 	check "root without CAP_SYS_MODULE in its bounding set: refused with the reason (exit $rc: $(grep -o 'backend_error=.*' "$tmp/caps.out" | head -c 200))" eq "$rc" 3
 	check "... which names the missing capability" grep -q 'CAP_SYS_MODULE' "$tmp/caps.out"
-	check "... and nothing was loaded" test -z "$(lsmod | awk '$1 == "swdivert"')"
+	check "... and nothing was loaded" test -z "$(lsmod | awk '$1 == "lindivert"')"
 	insmod "$ko" 2> "$tmp/load.err" || bad "could not load the module again: $(cat "$tmp/load.err")"
 }
 
@@ -882,7 +882,7 @@ t_abi() {
 	local rc=$?
 	check "the rules of the stable interface hold in the kernel ($(kv "$tmp/abi.out" abicheck_cases) cases, $(kv "$tmp/abi.out" abicheck_failed) wrong)" eq "$rc/$(kv "$tmp/abi.out" abicheck_failed)" "0/0"
 	[ "$rc" != 0 ] && cat "$tmp/abi.err"
-	dmesg | grep swdivert > "$tmp/abi.dmesg"
+	dmesg | grep lindivert > "$tmp/abi.dmesg"
 	check "the module reports ABI version 1 when it loads ($(head -c 100 "$tmp/abi.dmesg"))" grep -q 'ready (abi 1)' "$tmp/abi.dmesg"
 	check "its metadata says what it is (modinfo): version 1, no spike label" test "$(modinfo -F version "$ko")" = 1 -a -z "$(modinfo -F description "$ko" | grep -i spike)"
 	rig_down
@@ -1269,24 +1269,24 @@ t_reload() {
 	flood_bg 2000 $((n / 3 + 30)) 200
 	for i in $(seq 1 "$n"); do
 		start_bg cyc "$swbench" stress cycle --ms 500 --hold yes --swap yes --port $PORT || { loop_bad=1; break; }
-		if rmmod swdivert 2> /dev/null; then
+		if rmmod lindivert 2> /dev/null; then
 			# fine only if the handle was already gone (a slow VM): then the module has to come back for the next cycle
 			if kill -0 "$PID_cyc" 2> /dev/null; then loop_bad=1; echo "  rmmod succeeded with a handle open (cycle $i)"; break; fi
 			wait "$PID_cyc" 2> /dev/null
 			insmod "$ko" || { loop_bad=1; echo "  insmod failed (cycle $i)"; break; }
-			for _ in $(seq 1 100); do [ -c /dev/swdivert ] && break; sleep 0.02; done
+			for _ in $(seq 1 100); do [ -c /dev/lindivert ] && break; sleep 0.02; done
 			continue
 		fi
 		busy_ok=$((busy_ok + 1))
 		wait "$PID_cyc" 2> /dev/null
 		[ $((i % 25)) = 0 ] && echo "  reload: $i cycles"
 		refs_zero || { loop_bad=1; echo "  the module is still referenced after the handle closed (cycle $i)"; break; }
-		rmmod swdivert 2> "$tmp/rmmod.err" || { loop_bad=1; echo "  rmmod failed (cycle $i): $(cat "$tmp/rmmod.err")"; break; }
+		rmmod lindivert 2> "$tmp/rmmod.err" || { loop_bad=1; echo "  rmmod failed (cycle $i): $(cat "$tmp/rmmod.err")"; break; }
 		insmod "$ko" || { loop_bad=1; echo "  insmod failed (cycle $i)"; break; }
-		for _ in $(seq 1 100); do [ -c /dev/swdivert ] && break; sleep 0.02; done
+		for _ in $(seq 1 100); do [ -c /dev/lindivert ] && break; sleep 0.02; done
 	done
 	check "reload: $i cycles of insmod, a handle on the forward path with program swaps, rmmod; EBUSY while it is open ($busy_ok times)" eq "$loop_bad" 0
-	[ -c /dev/swdivert ] || insmod "$ko"
+	[ -c /dev/lindivert ] || insmod "$ko"
 	wait "$FLOOD_PID" 2> /dev/null; sleep 0.5
 	stop_bg sink
 	check "reload: no packet was lost or delayed for good by the reloading ($(kv "$tmp/flood.out" sent) sent, $(kv "$tmp/sink.out" received) received)" eq "$(kv "$tmp/sink.out" received)" "$(kv "$tmp/flood.out" sent)"
@@ -1326,7 +1326,7 @@ t_faultinj() {
 	if [ ! -d "$fs" ] || [ ! -e /proc/thread-self/make-it-fail ]; then echo "info fault injection is not in this kernel: skipped"; return; fi
 	echo 5 > $fs/probability; echo 1 > $fs/interval; echo -1 > $fs/times; echo Y > $fs/task-filter; echo Y > $fs/cache-filter
 	echo 1 > $fs/verbose
-	for c in /sys/kernel/slab/kmalloc-* /sys/kernel/slab/swdivert_held; do
+	for c in /sys/kernel/slab/kmalloc-* /sys/kernel/slab/lindivert_held; do
 		[ -w "$c/failslab" ] && { echo 1 > "$c/failslab"; n=$((n + 1)); }
 	done
 	echo "info fault injection: $n slab caches flagged"
@@ -1347,7 +1347,7 @@ t_faultinj() {
 		rig_down
 	}
 	echo 0 > $fs/probability
-	for c in /sys/kernel/slab/kmalloc-* /sys/kernel/slab/swdivert_held; do [ -w "$c/failslab" ] && echo 0 > "$c/failslab"; done
+	for c in /sys/kernel/slab/kmalloc-* /sys/kernel/slab/lindivert_held; do [ -w "$c/failslab" ] && echo 0 > "$c/failslab"; done
 	# The proof that the failures happened (the kernel rate-limits its message, so this is a lower bound)
 	n="$(dmesg | grep -c 'FAULT_INJECTION: forcing a failure')"
 	check "fault injection: the kernel reports it forced failures ($n messages)" gt "$n" 0
@@ -1402,7 +1402,7 @@ RULES
 			set_param hold_wake_us "$wake"
 			start_bg sink server "$swbench" sink --port $PORT
 			start_bg reader "$swbench" sniff --mode swdiv-hold --port $PORT --delay-ms 0
-			bench_row "swdivert hold, verdict at once, hold_wake_us=$wake" "$pps"
+			bench_row "lindivert hold, verdict at once, hold_wake_us=$wake" "$pps"
 			rig_down
 		done
 		set_param hold_wake_us 0
@@ -1412,14 +1412,14 @@ RULES
 		rig_up || return
 		start_bg sink server "$swbench" sink --port $PORT
 		start_bg reader "$swbench" backend --forward yes --filter "udp.DstPort == $PORT" --delay-ms 0
-		bench_row "lagsw backend (swdivert), verdict at once" "$pps"
+		bench_row "lagsw backend (lindivert), verdict at once" "$pps"
 		rig_down
 
 		# The same without the tool's own per-packet copies and allocations: the cost of the backend alone
 		rig_up || return
 		start_bg sink server "$swbench" sink --port $PORT
 		start_bg reader "$swbench" backend --forward yes --filter "udp.DstPort == $PORT" --delay-ms 0 --inline yes
-		bench_row "lagsw backend (swdivert), verdict at once, no tool copies" "$pps"
+		bench_row "lagsw backend (lindivert), verdict at once, no tool copies" "$pps"
 		rig_down
 
 		# The same with every packet modified (payload bytes rewritten, checksums fixed): NFQUEUE sends the whole packet back and
@@ -1444,7 +1444,7 @@ RULES
 		set_param hold_wake_us 0
 		start_bg sink server "$swbench" sink --port $PORT --verify yes --fill y
 		start_bg reader "${MODREADER[@]}" --port $PORT --delay-ms 0 --modify payload
-		bench_row "swdivert, modify every packet (RESUME_MOD, checksums in the kernel)" "$pps"
+		bench_row "lindivert, modify every packet (RESUME_MOD, checksums in the kernel)" "$pps"
 		rig_down
 		unset BENCH_FILL
 	done
@@ -1455,7 +1455,7 @@ RULES
 echo "module: $ko"
 insmod "$ko" || { echo "insmod failed"; exit 1; }
 dmesg_before="$(dmesg | wc -l)"
-[ -c /dev/swdivert ] || { echo "/dev/swdivert did not appear"; exit 1; }
+[ -c /dev/lindivert ] || { echo "/dev/lindivert did not appear"; exit 1; }
 
 default_tests=(sniff filter_string filter_set filter_swap filter_bad vmcheck progcheck abi backend_api backend_load backend_image backend_caps backend_local_out backend_local_in backend_forward backend_all backend_direction backend_modify backend_loopback backend_tcp backend_sigkill mod_payload mod_grow mod_shrink mod_tcp mod_tcp_nat mod_bad mod_dst chain_order priority_equal inject_twin inject_chain race_mod fuzz resume_now delay drop_verdict tcp tcp_nat sigkill_hold graceful_stop hold_timeout max_held device_removal rate race)
 [ "${#only[@]}" -eq 0 ] && only=("${default_tests[@]}")
@@ -1478,7 +1478,7 @@ if [ -w /sys/kernel/debug/kmemleak ]; then
 else
 	echo "info kmemleak is not available in this kernel: the leak check was skipped"
 fi
-rmmod swdivert 2> "$tmp/rmmod.err" && ok "rmmod succeeded" || bad "rmmod failed: $(cat "$tmp/rmmod.err")"
+rmmod lindivert 2> "$tmp/rmmod.err" && ok "rmmod succeeded" || bad "rmmod failed: $(cat "$tmp/rmmod.err")"
 # A KCSAN data-race report counts only when the module is one of the two racing sides (the title line): the stock kernel races on its own
 # (do_nanosleep / hrtimer_wakeup), and so does netfilter when any hook is unregistered (__nf_unregister_net_hook / nf_hook_slow).
 dmesg | tail -n +"$((dmesg_before + 1))" | awk -v foreign="$tmp/kcsan_foreign.txt" '

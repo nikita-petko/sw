@@ -1,5 +1,5 @@
-// Unit tests of the user-space consumer of the swdivert ring (lindivert/module/include/swdivert_ring.h) against a fake producer that
-// follows the same protocol as lindivert/module/swdivert/ring.c. They need neither root nor the module.
+// Unit tests of the user-space consumer of the lindivert ring (lindivert/module/include/lindivert_ring.h) against a fake producer that
+// follows the same protocol as lindivert/module/lindivert/ring.c. They need neither root nor the module.
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "support/test.h"
-#include "swdivert_ring.h"
+#include "lindivert_ring.h"
 
 namespace {
 constexpr uint32_t kSlots		= 64;
@@ -25,7 +25,7 @@ struct FakeRing
 
 	FakeRing(uint32_t start = 0)
 	{
-		header()->abi		 = SWDIVERT_ABI_VERSION;
+		header()->abi		 = LINDIVERT_ABI_VERSION;
 		header()->slots		 = kSlots;
 		header()->slot_bytes = kSlotBytes;
 		prod				 = start;
@@ -47,7 +47,7 @@ struct FakeRing
 		if (used >= kSlots)
 			return false;
 		auto* slot = reinterpret_cast<swdiv_slot_hdr*>(memory + kHeaderBytes + static_cast<size_t>(prod & (kSlots - 1)) * kSlotBytes);
-		std::memcpy(reinterpret_cast<unsigned char*>(slot) + SWDIVERT_SLOT_HDR_BYTES, &value, sizeof(value));
+		std::memcpy(reinterpret_cast<unsigned char*>(slot) + LINDIVERT_SLOT_HDR_BYTES, &value, sizeof(value));
 		slot->len	 = len;
 		slot->caplen = sizeof(value);
 		++prod;
@@ -119,7 +119,7 @@ void test_a_corrupt_capture_length_cannot_leave_the_slot()
 	auto* slot			 = reinterpret_cast<swdiv_slot_hdr*>(ring.memory + kHeaderBytes);
 	slot->caplen		 = 0xFFFFFFFFu;
 	swdiv_ring_view view = ring.view();
-	CHECK(swdiv_slot_caplen(&view, swdiv_ring_slot(&view, 0)) == kSlotBytes - SWDIVERT_SLOT_HDR_BYTES);
+	CHECK(swdiv_slot_caplen(&view, swdiv_ring_slot(&view, 0)) == kSlotBytes - LINDIVERT_SLOT_HDR_BYTES);
 }
 
 void test_a_reader_attached_late_starts_from_the_consumer_index()

@@ -1,4 +1,4 @@
-# udev rule for /dev/swdivert, the Lindivert module's device.
+# udev rule for /dev/lindivert, the Lindivert module's device.
 #
 # The kernel creates the node root-only (0600). This opens it to the members of the group "lagsw", so that lagsw can run as an ordinary
 # user that holds CAP_NET_ADMIN (and CAP_SYS_MODULE, to load the module it carries):
@@ -9,4 +9,4 @@
 # Access to the node alone grants nothing: the module's open() requires CAP_NET_ADMIN, which the group does not carry. That is why the
 # mode is 0660 for a group and not 0666: an unprivileged user can obtain CAP_NET_ADMIN in a network namespace of their own, and the
 # module would then attach netfilter hooks there, so the node is not offered to everybody.
-SUBSYSTEM=="misc", KERNEL=="swdivert", GROUP="lagsw", MODE="0660"
+SUBSYSTEM=="misc", KERNEL=="lindivert", GROUP="lagsw", MODE="0660"

@@ -1,5 +1,5 @@
 -- Unit tests and the fuzz harness of the Lindivert filter VM (Phase 5 of pocs/linux_kernel_module_backend.md). Linux only, no root and no
--- kernel module: they build the very header the module includes (lindivert/module/include/swdivert_vm.h) and the user-space compiler that
+-- kernel module: they build the very header the module includes (lindivert/module/include/lindivert_vm.h) and the user-space compiler that
 -- produces programs for it. Run with `xmake test lindivert_backend_vm_test` and `xmake test lindivert_backend_vm_fuzz`; the sanitizer workflow applies
 -- AddressSanitizer/UndefinedBehaviorSanitizer or ThreadSanitizer to the fuzz target, and
 -- `xmake build lindivert_backend_vm_fuzz && build/.../lindivert_backend_vm_fuzz 5000000` runs it longer.

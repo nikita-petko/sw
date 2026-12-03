@@ -63,7 +63,7 @@ target("lagsw")
         add_rules(get_config("linux_backend") == "lindivert" and "backend.lindivert" or "backend.nfqueue")
         -- The lindivert backend embeds the kernel module in the executable, so the module is built first (backends/lindivert/xmake.lua)
         if get_config("linux_backend") == "lindivert" and get_config("linux_lindivert_embed") ~= false then
-            add_deps("swdivert")
+            add_deps("lindivert")
         end
     else
         add_rules("backend.stub")

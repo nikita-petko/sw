@@ -5,10 +5,10 @@
 #include <string>
 #include <vector>
 
-#include "swdivert_abi.h"
-#include "swdivert_vm.h"
+#include "lindivert_abi.h"
+#include "lindivert_vm.h"
 
-/// Compiles a WinDivert-style filter string into a program for the swdivert filter VM (lindivert/module/include/swdivert_abi.h).
+/// Compiles a WinDivert-style filter string into a program for the lindivert filter VM (lindivert/module/include/lindivert_abi.h).
 ///
 /// The lexer, parser and DNF conversion are the ones of the NFQUEUE backend (backends/linux_shared/filter_*.cc), so both backends accept
 /// exactly the same filters and read them the same way; this file only turns each DNF clause (a `linux_shared::CompiledRule` of typed
@@ -48,7 +48,7 @@ std::string verify_program(const Program& program);
 /// The sets of a program as the interpreter takes them (the views point into `program`).
 std::vector<swdiv_vm_set> vm_sets(const Program& program);
 
-/// Installs `program` on an open /dev/swdivert handle (SWDIVERT_IOC_SET_PROGRAM). Returns the ioctl's result; errno is set on failure.
+/// Installs `program` on an open /dev/lindivert handle (LINDIVERT_IOC_SET_PROGRAM). Returns the ioctl's result; errno is set on failure.
 int install_program(int fd, const Program& program);
 
 }  // namespace lindivertf

@@ -1,5 +1,5 @@
-// Fuzz harness of the swdivert filter VM (Phase 5 of pocs/linux_kernel_module_backend.md). It runs the header the kernel includes
-// (lindivert/module/include/swdivert_vm.h) under AddressSanitizer and UndefinedBehaviorSanitizer on random programs, mutated real programs, random sets
+// Fuzz harness of the lindivert filter VM (Phase 5 of pocs/linux_kernel_module_backend.md). It runs the header the kernel includes
+// (lindivert/module/include/lindivert_vm.h) under AddressSanitizer and UndefinedBehaviorSanitizer on random programs, mutated real programs, random sets
 // and hostile packets. Every buffer the VM may read is its own heap allocation of exactly the right size, so a read one byte too far is
 // an ASan report, and every instruction the interpreter executes is counted, so a program that runs longer than it has instructions is a
 // failure. Usage: lindivert_vm_fuzz [iterations] [seed]

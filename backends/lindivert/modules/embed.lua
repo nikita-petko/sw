@@ -4,7 +4,7 @@
 -- A kernel module is built for one kernel (its "vermagic" names the release and the kernel checks it), so the executable carries one
 -- module per kernel release it should run on: the one built here against the configured kernel (--lindivert_kdir, else the running kernel)
 -- and any prebuilt ones listed in `--linux_lindivert_extra="a.ko b.ko"`, which are embedded as they are (build them against the other kernels
--- with `xmake f --lindivert_kdir=... && xmake build swdivert`, strip and sign them as needed). At run time the one for the running kernel is chosen.
+-- with `xmake f --lindivert_kdir=... && xmake build lindivert`, strip and sign them as needed). At run time the one for the running kernel is chosen.
 import("core.project.config")
 import("lib.detect.find_tool")
 import("kbuild")
@@ -24,7 +24,7 @@ function plan()
     if config.get("linux_lindivert_embed") ~= false then
         local kdir = kbuild.kernel_dir()
         if not kbuild.can_build(kdir) then
-            raise("the lindivert backend embeds the swdivert module, which needs a prepared kernel build tree for this target, and '%s' is not one.\n"
+            raise("the lindivert backend embeds the lindivert module, which needs a prepared kernel build tree for this target, and '%s' is not one.\n"
                 .. "Install the kernel headers (Arch: linux-headers, Debian/Ubuntu: linux-headers-$(uname -r), Fedora: kernel-devel), point to another\n"
                 .. "kernel with `xmake f --lindivert_kdir=<dir>`, or build without the embedded module: `xmake f --linux_lindivert_embed=n`.", kdir)
         end
@@ -53,15 +53,15 @@ function generate(target, gendir, build_here, extras)
     local inputs = {}
     local stamp = {tostring(kbuild.kernel_dir()), tostring(config.get("lindivert_sign_key")), tostring(config.get("lindivert_sign_cert")), tostring(config.get("lindivert_sign_hash"))}
     if build_here then
-        local module = target:dep("swdivert")
-        assert(module, "the swdivert target is not a dependency of " .. target:name())
-        -- The raw kbuild output: swdivert.ko itself may already carry a signature, which stripping would drop
-        local raw = path.join(module:autogendir(), "kbuild", "swdivert.ko")
+        local module = target:dep("lindivert")
+        assert(module, "the lindivert target is not a dependency of " .. target:name())
+        -- The raw kbuild output: lindivert.ko itself may already carry a signature, which stripping would drop
+        local raw = path.join(module:autogendir(), "kbuild", "lindivert.ko")
         if not os.isfile(raw) then
-            raise("the swdivert module was not built (%s is missing)", raw)
+            raise("the lindivert module was not built (%s is missing)", raw)
         end
         table.insert(inputs, raw)
-        local image = path.join(gendir, "swdivert.embedded.ko")
+        local image = path.join(gendir, "lindivert.embedded.ko")
         table.insert(images, {file = image, source = raw})
     end
     for _, file in ipairs(extras) do

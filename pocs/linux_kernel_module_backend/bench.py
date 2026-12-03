@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Phase 2 of pocs/linux_kernel_module_backend.md: functional check and cost comparison of capture-only sniffing of forwarded
-traffic with the swdivert ring, AF_PACKET (TPACKET_V3) and NFQUEUE.
+traffic with the lindivert ring, AF_PACKET (TPACKET_V3) and NFQUEUE.
 
-Build first:   xmake build swbench swdivert
+Build first:   xmake build swbench lindivert
 Everything except `swdiv` needs no privileges (the rig lives in throw-away user+network namespaces):
     python3 pocs/linux_kernel_module_backend/bench.py --check
     python3 pocs/linux_kernel_module_backend/bench.py --modes baseline,afpacket,nfq --pps 20000,100000
-`swdiv` needs the module loaded (`sudo insmod build/linux/x86_64/debug/swdivert.ko`) and real root, because /dev/swdivert is
+`swdiv` needs the module loaded (`sudo insmod build/linux/x86_64/debug/lindivert.ko`) and real root, because /dev/lindivert is
 root-only and the module is host-wide:
     sudo python3 pocs/linux_kernel_module_backend/bench.py --check --modes swdiv
     sudo python3 pocs/linux_kernel_module_backend/bench.py --pps 20000,100000
@@ -131,7 +131,7 @@ table ip swb {
 """
 
 
-PARAMS = "/sys/module/swdivert/parameters/"
+PARAMS = "/sys/module/lindivert/parameters/"
 SWDIV_MODE = re.compile(r"^swdiv(?:_legacy|@(\d+)(?::(\d+))?)?$")
 
 
@@ -260,14 +260,14 @@ def check_killed_sniffer(rig, mode):
     return not ok
 
 
-BACKEND_OF = {"afpacket": "afpacket", "nfq": "nfqueue", "swdiv": "swdivert"}
+BACKEND_OF = {"afpacket": "afpacket", "nfq": "nfqueue", "swdiv": "lindivert"}
 
 
 def backend_label(mode):
-    """swdiv_legacy and swdiv@US[:BATCH] are the swdivert backend with module parameters, reported as swdivert@..."""
+    """swdiv_legacy and swdiv@US[:BATCH] are the lindivert backend with module parameters, reported as lindivert@..."""
     if mode == "swdiv_legacy":
-        return "swdivert@0"
-    return "swdivert@" + mode[len("swdiv@"):] if mode.startswith("swdiv@") else BACKEND_OF[mode]
+        return "lindivert@0"
+    return "lindivert@" + mode[len("swdiv@"):] if mode.startswith("swdiv@") else BACKEND_OF[mode]
 
 
 def bench(rig, modes, pps_list, sizes, seconds, runs, snap, slots, scenarios, json_path):
@@ -323,8 +323,8 @@ def main():
         if mode not in ("baseline", "afpacket", "nfq") and not SWDIV_MODE.match(mode):
             sys.exit(f"unknown mode {mode}: use afpacket, nfq, swdiv, swdiv_legacy or swdiv@WAKE_US[:WAKE_BATCH]")
     for swdiv_mode in [m for m in modes if m.startswith("swdiv")]:
-        if not os.path.exists("/dev/swdivert"):
-            print(f"note: /dev/swdivert not found, skipping {swdiv_mode} (load the module first)", file=sys.stderr)
+        if not os.path.exists("/dev/lindivert"):
+            print(f"note: /dev/lindivert not found, skipping {swdiv_mode} (load the module first)", file=sys.stderr)
             modes.remove(swdiv_mode)
         elif os.geteuid() != 0:
             print(f"note: {swdiv_mode} needs real root, skipping it", file=sys.stderr)

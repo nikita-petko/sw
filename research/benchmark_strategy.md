@@ -12,7 +12,7 @@ of different backends (and operating systems) can be compared directly. The sing
 | One command per machine | `pocs/run_benchmarks.py` |
 
 ```
-python pocs/run_benchmarks.py                       # Windows (elevated) or Linux (sudo adds swdivert)
+python pocs/run_benchmarks.py                       # Windows (elevated) or Linux (sudo adds lindivert)
 python pocs/bench_common.py report a.json b.json    # one table from the --json files of several machines
 ```
 
@@ -65,7 +65,7 @@ saves next to the log. `bench_common.py report` merges files from several machin
 ## Known limits
 
 - Host-wide CPU includes whatever else runs; use an idle machine and read it against `baseline`.
-- On Linux the swdivert ring has no receive timestamp: `cap` is taken when the reader drains the ring, so it includes the
+- On Linux the lindivert ring has no receive timestamp: `cap` is taken when the reader drains the ring, so it includes the
   reader's wake-up (the same holds for the WinDivert reader, which is stamped when `WinDivertRecvEx` returns).
 - Loopback or `veth` is not the real gameplay path; the in-game symptoms need a timestamped in-game trial.
 - Linux-only diagnostics that the common table does not carry (polls, kernel wake-ups, the module's held/resumed counters) are
@@ -79,12 +79,12 @@ cross-machine performance guarantee.
 
 | OS | Backend | Scenario | Payload | Received / sent | Lost | Lat p50 / p99 | Over p99 |
 |---|---|---|---:|---:|---:|---:|---:|
-| Linux | swdivert | hold0 | 64 | 499,997 / 499,997 | 0 | 8 / 45 | 0 |
-| Linux | swdivert | hold0-batch | 64 | 499,997 / 499,997 | 0 | 7 / 42 | 0 |
-| Linux | swdivert | hold2ms | 64 | 499,999 / 499,999 | 0 | 2,021 / 2,102 | 75 |
-| Linux | swdivert | hold0 | 1200 | 499,994 / 499,994 | 0 | 8 / 40 | 0 |
-| Linux | swdivert | hold0-batch | 1200 | 499,994 / 499,994 | 0 | 6 / 44 | 0 |
-| Linux | swdivert | hold2ms | 1200 | 499,994 / 499,994 | 0 | 2,017 / 2,098 | 75 |
+| Linux | lindivert | hold0 | 64 | 499,997 / 499,997 | 0 | 8 / 45 | 0 |
+| Linux | lindivert | hold0-batch | 64 | 499,997 / 499,997 | 0 | 7 / 42 | 0 |
+| Linux | lindivert | hold2ms | 64 | 499,999 / 499,999 | 0 | 2,021 / 2,102 | 75 |
+| Linux | lindivert | hold0 | 1200 | 499,994 / 499,994 | 0 | 8 / 40 | 0 |
+| Linux | lindivert | hold0-batch | 1200 | 499,994 / 499,994 | 0 | 6 / 44 | 0 |
+| Linux | lindivert | hold2ms | 1200 | 499,994 / 499,994 | 0 | 2,017 / 2,098 | 75 |
 | Windows | windivert | hold0 | 64 | 200,174 / 500,000 | 299,826 | 40,982 / 80,242 | 0 |
 | Windows | windivert | hold0-batch | 64 | 383,569 / 500,000 | 116,431 | 40,993 / 42,258 | 5 |
 | Windows | windivert | hold2ms | 64 | 356,235 / 500,000 | 143,765 | 2,108,762 / 3,660,750 | 3,807,877 |
@@ -94,12 +94,12 @@ cross-machine performance guarantee.
 
 At 20,000 pps, all runnable rows delivered every packet the sender reported (100,000 or 99,999 per cell), with no
 reported loss. WinDivert's `hold0` p50 was 26 us and
-`hold0-batch` was 36 us, compared with a 9 us Windows baseline; `hold2ms` p50 was about 2,024 us. On Linux, swdivert
+`hold0-batch` was 36 us, compared with a 9 us Windows baseline; `hold2ms` p50 was about 2,024 us. On Linux, lindivert
 and NFQUEUE also delivered all packets in the runnable cases; their `hold0` p50s were 7-10 us and `hold2ms` p50s were
 about 2,033-2,040 us. The shared benchmark does not report NFQUEUE `sniff` (which would include a verdict round trip) or
 AF_PACKET `hold*`, as described above.
 
-At 100,000 pps, the Linux swdivert runs still delivered essentially all packets for both payload sizes. In contrast,
+At 100,000 pps, the Linux lindivert runs still delivered essentially all packets for both payload sizes. In contrast,
 WinDivert lost 23-27% of packets in `hold0-batch` and about 60-61% in `hold0`; `hold2ms` lost about 29-30%, with
 multi-second end-to-end latency and a large `over p99`. This indicates that the tested Windows setup could not sustain
 the offered stress load, especially for per-packet verdicts. Treat the results as a signal to investigate saturation
@@ -129,11 +129,11 @@ sniff latency data.
 
 | Comparison | Overall p50 latency | Overall delivery | Takeaway |
 |---|---|---|---|
-| Linux swdivert vs. NFQUEUE | swdivert about **26.8% lower** (about **1.37x lower latency**) | Both **100%**; swdivert 3,599,974/3,599,974, NFQUEUE 3,599,986/3,599,986 | swdivert has the lower composite median, but its composite p99 is only about 4% lower; no delivery/reliability winner was measured |
-| Linux swdivert vs. Windows WinDivert | swdivert about **98.9% lower** (about **90x lower latency**) | Linux **100%** vs. Windows about **68.1%**; about **+31.9 percentage points** and **1.47x as many packets delivered** | The large difference is driven by Windows saturation in the 100-kpps stress cells; it is not a general OS/backend guarantee |
+| Linux lindivert vs. NFQUEUE | lindivert about **26.8% lower** (about **1.37x lower latency**) | Both **100%**; lindivert 3,599,974/3,599,974, NFQUEUE 3,599,986/3,599,986 | lindivert has the lower composite median, but its composite p99 is only about 4% lower; no delivery/reliability winner was measured |
+| Linux lindivert vs. Windows WinDivert | lindivert about **98.9% lower** (about **90x lower latency**) | Linux **100%** vs. Windows about **68.1%**; about **+31.9 percentage points** and **1.47x as many packets delivered** | The large difference is driven by Windows saturation in the 100-kpps stress cells; it is not a general OS/backend guarantee |
 | Linux NFQUEUE vs. Windows WinDivert | NFQUEUE about **98.5% lower** (about **66x lower latency**) | Linux **100%** vs. Windows about **68.1%**; about **+31.9 percentage points** and **1.47x as many packets delivered** | Same cross-host caveat; Linux backends had equivalent measured delivery in this test |
 
-For the Linux-only comparison, swdivert's reader CPU per packet was about **44% lower** overall; equivalently,
+For the Linux-only comparison, lindivert's reader CPU per packet was about **44% lower** overall; equivalently,
 NFQUEUE used about **1.79x as much reader CPU time per packet** by the same geometric-mean method. This is process
 CPU, not host-wide CPU or total system power.
 

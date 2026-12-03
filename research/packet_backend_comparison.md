@@ -1,8 +1,8 @@
-# Research note: packet backend comparison (WinDivert, NFQUEUE, swdivert kernel module, others)
+# Research note: packet backend comparison (WinDivert, NFQUEUE, lindivert kernel module, others)
 
 ## Status
 
-Windows numbers are measured (loopback, one machine). Linux numbers for NFQUEUE and the `swdivert` kernel module are taken
+Windows numbers are measured (loopback, one machine). Linux numbers for NFQUEUE and the `lindivert` kernel module are taken
 from the existing bare-metal results in [`pocs/linux_kernel_module_backend.md`](../pocs/linux_kernel_module_backend.md)
 (Phase 3 and 4 results); they were **not** produced with the same parameters or the same metrics as the Windows run, so
 the two sides are not directly comparable yet. Cells marked TODO are to be filled in on Linux by running the matching
@@ -89,8 +89,8 @@ Cloudflare's explanations.
 |---|---|---|---|---|
 | WinDivert | `backends/windivert` | Windows | WinDivert 2.2.2 driver, network and forward layers, one receive thread per layer, user-space scheduling | `pocs/windivert_benchmark` (`wdbench`, `bench.py`) |
 | NFQUEUE | `backends/nfqueue` | Linux | nftables rules (in-process netlink) queue packets to `libnetfilter_queue`; verdict per packet | `pocs/linux_kernel_module_backend` (`swbench`, `bench.py`, modes `nfq`, `nfq-hold`) |
-| swdivert (lindivert) | `backends/lindivert`, `lindivert/` | Linux, out of tree | kernel module with a shared ring, steal-and-resume verdicts, in-kernel checksums | same (`swdiv`, `swdiv-hold`, `backend` modes) |
-| AF_PACKET | [PoC](../pocs/linux_afpacket_backend.md); no production backend yet | Linux | TPACKET_V3 passive copy alongside NFQUEUE/eBPF/swdivert; original remains with the active backend | `swbench` mode `afpacket`; sniff-only reference and preferred simple capture path where its interface-level view suffices |
+| lindivert (lindivert) | `backends/lindivert`, `lindivert/` | Linux, out of tree | kernel module with a shared ring, steal-and-resume verdicts, in-kernel checksums | same (`swdiv`, `swdiv-hold`, `backend` modes) |
+| AF_PACKET | [PoC](../pocs/linux_afpacket_backend.md); no production backend yet | Linux | TPACKET_V3 passive copy alongside NFQUEUE/eBPF/lindivert; original remains with the active backend | `swbench` mode `afpacket`; sniff-only reference and preferred simple capture path where its interface-level view suffices |
 | stub | `backends/stub` | any | no packet access | not applicable |
 | tc/netem | `pocs/linux_tc_netem_backend.md` | Linux | kernel delays, no user-space hop | proposal only, nothing built or run |
 | eBPF/netlink | `pocs/linux_ebpf_netlink_backend.md` | Linux | per-packet logic in kernel; its Change A (in-process netlink rules) and Change C are in the NFQUEUE backend | not benchmarked here |
@@ -105,7 +105,7 @@ Cloudflare's explanations.
 
 ```
 python pocs/run_benchmarks.py             # Windows: elevated shell
-sudo python3 pocs/run_benchmarks.py       # Linux: root adds the swdivert rows when swdivert.ko is loaded
+sudo python3 pocs/run_benchmarks.py       # Linux: root adds the lindivert rows when lindivert.ko is loaded
 python3 pocs/run_benchmarks.py --quick    # short check of the whole chain
 python3 pocs/run_benchmarks.py --egress   # also probe every egress interface (below)
 ```
@@ -159,7 +159,7 @@ python pocs\windivert_benchmark\bench.py --json build\benchmarks\windows.json
 common ones (`--pps 20000,100000`, `--sizes 64,1200`, `--seconds 5`, `--runs 3`). `swdiv` needs the module loaded and real root.
 
 ```
-xmake build swbench swdivert
+xmake build swbench lindivert
 python3 pocs/linux_kernel_module_backend/bench.py --check
 python3 pocs/linux_kernel_module_backend/bench.py --modes afpacket,nfq --pps 20000,100000
 sudo python3 pocs/linux_kernel_module_backend/bench.py --pps 20000,100000      # includes swdiv
@@ -226,7 +226,7 @@ readable and are omitted.
 A single reader saturates at roughly 40-80k packets/s, and batching helps. These rows are also inflated by sharing one
 machine between sender, sink and reader.
 
-### Linux: NFQUEUE and swdivert (bare metal, `veth`, 200 B, one flow; run 1 of 4, from the kernel module PoC)
+### Linux: NFQUEUE and lindivert (bare metal, `veth`, 200 B, one flow; run 1 of 4, from the kernel module PoC)
 
 Latency is p50 / p99, followed by the reader's CPU per packet. This is the plain "hold and resume" case.
 
@@ -235,15 +235,15 @@ Latency is p50 / p99, followed by the reader's CPU per packet. This is the plain
 | no hold (baseline) | 4 / 24 | 4 / 17 |
 | NFQUEUE, one verdict per packet | 11 / 32, 4.32 us CPU | 12 / 49, 3.26 us CPU |
 | NFQUEUE, batched verdicts | 12 / 36, 4.58 us CPU | 13 / 66, 3.42 us CPU |
-| swdivert, plain resume (`hold_wake_us=0`) | 10 / 38, 2.87 us CPU | 8 / 57, 1.56 us CPU |
-| swdivert, `hold_wake_us=50` | 58 / 87, 2.25 us CPU | 57 / 92, 1.22 us CPU |
-| swdivert, `hold_wake_us=250` | 115 / 288, 1.22 us CPU | 138 / 299, 0.82 us CPU |
+| lindivert, plain resume (`hold_wake_us=0`) | 10 / 38, 2.87 us CPU | 8 / 57, 1.56 us CPU |
+| lindivert, `hold_wake_us=50` | 58 / 87, 2.25 us CPU | 57 / 92, 1.22 us CPU |
+| lindivert, `hold_wake_us=250` | 115 / 288, 1.22 us CPU | 138 / 299, 0.82 us CPU |
 | NFQUEUE, modify every packet | 13 / 35, 5.27 us CPU | 16 / 44, 4.29 us CPU |
-| swdivert, modify every packet (`RESUME_MOD`) | 11 / 55, 4.11 us CPU | 9 / 49, 2.11 us CPU |
+| lindivert, modify every packet (`RESUME_MOD`) | 11 / 55, 4.11 us CPU | 9 / 49, 2.11 us CPU |
 
 Across the four runs no row lost a packet and no modified packet arrived with wrong bytes. Reader CPU, NFQUEUE over
-swdivert (mean): plain resume 1.55x at 20 kpps and 2.12x at 50 kpps; modify every packet 1.41x and 2.01x. The 20 kpps
-rows vary by up to 30% between runs. Under overload in the earlier VM runs swdivert released packets unmodified (3-4%
+lindivert (mean): plain resume 1.55x at 20 kpps and 2.12x at 50 kpps; modify every packet 1.41x and 2.01x. The 20 kpps
+rows vary by up to 30% between runs. Under overload in the earlier VM runs lindivert released packets unmodified (3-4%
 at 100 kpps) while NFQUEUE lost 13-41% and queued for 180-300 ms.
 
 ### Side by side at the game-scale rate (20 kpps, plain divert-and-resume)
@@ -252,7 +252,7 @@ at 100 kpps) while NFQUEUE lost 13-41% and queued for 180-300 ms.
 |---|---|---|---|---|---|---|---|
 | WinDivert | 9-10 | 26-27 | about +17 | 106-119 | 0 | 8-10 per 100k | measured here (loopback, 64 and 1200 B) |
 | NFQUEUE (one verdict) | 4 | 11 | about +7 | 32 | 0 | TODO (not recorded) | PoC doc (`veth`, 200 B) |
-| swdivert (`wake_us=0`) | 4 | 10 | about +6 | 38 | 0 | TODO (not recorded) | PoC doc (`veth`, 200 B) |
+| lindivert (`wake_us=0`) | 4 | 10 | about +6 | 38 | 0 | TODO (not recorded) | PoC doc (`veth`, 200 B) |
 | AF_PACKET | - | - | passive sniff copy alongside the active backend; no verdict or hold | - | - | - | [PoC](../pocs/linux_afpacket_backend.md); not a production `PacketBackend` |
 | stub | - | - | no packet access | - | - | - | - |
 | tc/netem | - | - | not built | - | - | - | proposal |
@@ -265,7 +265,7 @@ absolute value, and treat even that as indicative until the Linux side is rerun 
 1. At a game-scale rate the Windows driver and the hold logic add only microseconds (median about +17 us, p99 about
    +60 us, no loss). Holding for 2 ms adds about +24 us on the median and about +90 us at p99 on top of the 2 ms.
    Nothing in these results points at WinDivert or the hold logic as a source of millisecond-scale delay.
-2. The Linux backends also add only microseconds in the existing results (NFQUEUE about +7 us, swdivert about +6 us at
+2. The Linux backends also add only microseconds in the existing results (NFQUEUE about +7 us, lindivert about +6 us at
    the median). On that evidence none of the Linux backends adds a delay of the size of a weapon-swap window either.
    The later gameplay observations, including the fixed-delay test on the nearby VPN path, point more strongly toward
    latency and packet timing than backend choice, although these synthetic measurements alone cannot prove the cause.
@@ -274,7 +274,7 @@ absolute value, and treat even that as indicative until the Linux side is rerun 
    in-game RTT observations make it a lower-priority hypothesis than previously thought. **It has not been measured on
    Linux in the quoted hold-mode results**, because the Linux harness did not report it there.
 4. Throughput ceilings differ: a single WinDivert reader saturates around 40-80k pps on loopback, and NFQUEUE and
-   swdivert were not saturated at 50 kpps on bare metal. The ceilings are not game-relevant but explain the high-rate
+   lindivert were not saturated at 50 kpps on bare metal. The ceilings are not game-relevant but explain the high-rate
    rows.
 5. These benchmark results are not measurements of the real gameplay path: neither side was benchmarked through the
    host's forward layer with a client behind it, or through the ProtonVPN interface. The later in-game observations

@@ -390,12 +390,12 @@ Requirements and behaviour:
 
 ### Kernel module backend
 
-A third Linux backend replaces nftables + NFQUEUE with an out-of-tree kernel module, `swdivert` (`lindivert/`; design, measurements
+A third Linux backend replaces nftables + NFQUEUE with an out-of-tree kernel module, `lindivert` (`lindivert/`; design, measurements
 and caveats in [`pocs/linux_kernel_module_backend.md`](pocs/linux_kernel_module_backend.md)). The module matches packets with a
 filter program, copies them into a ring shared with `lagsw` and holds the originals until the engine sends or drops them,
 so a held packet costs no netlink round trip. The filter language, the engine and the profiles are the same as with NFQUEUE. It is
-chosen when `lagsw` is built. **Status:** the module's interface (`/dev/swdivert`, ABI version 1) is declared stable and
-is frozen under written rules (`lindivert/module/include/swdivert_abi.h`); the implementation has not been hardened yet (sanitizer and lockdep
+chosen when `lagsw` is built. **Status:** the module's interface (`/dev/lindivert`, ABI version 1) is declared stable and
+is frozen under written rules (`lindivert/module/include/lindivert_abi.h`); the implementation has not been hardened yet (sanitizer and lockdep
 runs, a security review and a kernel matrix are still to do), so NFQUEUE stays the default backend.
 
 ```sh
@@ -405,24 +405,24 @@ sudo ./build/linux/x86_64/release/lagsw --config profiles/localhost.test.sw.yml
 ```
 
 This build needs none of the netfilter libraries, and **the executable carries the module** (as the Windows build carries
-WinDivert's driver): the build compiles `swdivert.ko`, strips it (107 KB) and embeds it. At startup `lagsw` loads the module when
-`/dev/swdivert` is missing, from memory with `init_module(2)`, so nothing else has to be installed or copied. That takes root or
+WinDivert's driver): the build compiles `lindivert.ko`, strips it (107 KB) and embeds it. At startup `lagsw` loads the module when
+`/dev/lindivert` is missing, from memory with `init_module(2)`, so nothing else has to be installed or copied. That takes root or
 `CAP_SYS_MODULE` (`sudo setcap cap_net_admin,cap_sys_module+ep ./lagsw` is enough). The device node is created root-only, so a
 non-root user also needs the udev rule that ships with the package, which opens it to a group:
 `sudo scripts/package/linux/setup_lindivert_access.sh install --user $USER --lagsw ./lagsw` (creates the group `lagsw`, installs
-`70-swdivert.rules`, adds the user, runs `setcap`; log in again afterwards; `status` and `remove` are there too). Group access
+`70-lindivert.rules`, adds the user, runs `setcap`; log in again afterwards; `status` and `remove` are there too). Group access
 alone grants nothing, since the module's `open()` still requires `CAP_NET_ADMIN`. The module is taken from the first of these that works: `$LAGSW_LINDIVERT_PATH` (a `.ko`;
-used alone, for a development build), the embedded module for the running kernel, an installed module (`modprobe swdivert`), a
-`swdivert.ko` next to the executable. `lagsw` never unloads the module (closing the handles releases everything it held);
+used alone, for a development build), the embedded module for the running kernel, an installed module (`modprobe lindivert`), a
+`lindivert.ko` next to the executable. `lagsw` never unloads the module (closing the handles releases everything it held);
 `LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1` unloads it on a normal exit when this process loaded it. A module of another ABI version is refused.
 
 A kernel module is built for **one kernel**, so the executable runs on the kernels it carries a module for, and on another one it
 says which kernels those are. To cover several, build the module against each kernel's headers and embed them together:
 
 ```sh
-xmake f --lindivert_kdir=/usr/src/linux-headers-6.8.0-generic && xmake build swdivert && cp build/linux/x86_64/release/swdivert.ko swdivert-6.8.ko && strip --strip-debug swdivert-6.8.ko
-xmake f --lindivert_kdir=                                       && xmake build swdivert && cp build/linux/x86_64/release/swdivert.ko swdivert-host.ko && strip --strip-debug swdivert-host.ko
-xmake f --linux_backend=lindivert --linux_lindivert_extra="swdivert-6.8.ko swdivert-host.ko" --linux_lindivert_embed=n && xmake build lagsw
+xmake f --lindivert_kdir=/usr/src/linux-headers-6.8.0-generic && xmake build lindivert && cp build/linux/x86_64/release/lindivert.ko lindivert-6.8.ko && strip --strip-debug lindivert-6.8.ko
+xmake f --lindivert_kdir=                                       && xmake build lindivert && cp build/linux/x86_64/release/lindivert.ko lindivert-host.ko && strip --strip-debug lindivert-host.ko
+xmake f --linux_backend=lindivert --linux_lindivert_extra="lindivert-6.8.ko lindivert-host.ko" --linux_lindivert_embed=n && xmake build lagsw
 ```
 
 Build options: `--linux_lindivert_embed=n` builds `lagsw` without a module (no kernel headers needed; it then expects an installed one),
@@ -434,7 +434,7 @@ trusts, for example one enrolled with `mokutil --import`:
 xmake f --linux_backend=lindivert --lindivert_sign_key=signing_key.pem --lindivert_sign_cert=signing_cert.der
 ```
 
-Extra modules are embedded as they are (strip and sign them yourself). The signature is made with the kernel's own `scripts/sign-file` and covers the embedded copy as well as `swdivert.ko`. If the embedded
+Extra modules are embedded as they are (strip and sign them yourself). The signature is made with the kernel's own `scripts/sign-file` and covers the embedded copy as well as `lindivert.ko`. If the embedded
 module is refused, `lagsw` goes on to an installed one and otherwise explains why (unsigned, untrusted key, another kernel, lockdown).
 
 What is different from the NFQUEUE backend: a packet nobody answered for 60 s is released by the module itself (a stuck or
@@ -698,7 +698,7 @@ main one, with the health of the packet backend. The stub backend shows nothing.
   backlogged, drops increased since the last sample, or the table disappeared
   (for example after a firewall reload; capture rules use `bypass`, so traffic
   then flows unmanaged).
-- **lindivert (Linux):** the swdivert module's handle count and held, unheld,
+- **lindivert (Linux):** the lindivert module's handle count and held, unheld,
   expired, passed-through and late packet counters. The line is flagged when
   packets went through unheld, expired on their own, or the held backlog
   reached the threshold.

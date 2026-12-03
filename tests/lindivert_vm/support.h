@@ -1,4 +1,4 @@
-// Helpers shared by the unit tests and the fuzz harness of the swdivert filter VM: a packet builder, random packet and filter generators
+// Helpers shared by the unit tests and the fuzz harness of the lindivert filter VM: a packet builder, random packet and filter generators
 // and a reference evaluator that reads a filter's syntax tree directly (no clauses, no sets, no instructions) so that it can be compared
 // with the compiled program.
 #ifndef TESTS_LINDIVERT_VM_SUPPORT_H_
@@ -12,7 +12,7 @@
 
 #include "filter_ast.h"
 #include "filter_program.h"
-#include "swdivert_vm.h"
+#include "lindivert_vm.h"
 
 namespace vmtest {
 
@@ -251,7 +251,7 @@ inline std::string random_filter(Rng& rng, unsigned depth)
 
 // ---- reference evaluator ----
 
-// The packet as the documented semantics see it (lindivert/module/include/swdivert_abi.h): which fields exist and what they hold.
+// The packet as the documented semantics see it (lindivert/module/include/lindivert_abi.h): which fields exist and what they hold.
 struct Facts
 {
 	bool	 ipv4  = false;

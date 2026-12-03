@@ -310,7 +310,7 @@ struct ForwardedAddressDiscoveryOptions
 #endif
 
 #ifdef LAGSW_FEATURE_BACKEND_MONITOR
-/// Settings for the packet backend health line (NFQUEUE/nftables, swdivert module or WinDivert, depending on the backend).
+/// Settings for the packet backend health line (NFQUEUE/nftables, lindivert module or WinDivert, depending on the backend).
 struct BackendMonitorOptions
 {
 	/// Enables the extra status line.

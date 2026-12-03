@@ -8,7 +8,7 @@ the production-facing shape of a passive capture tier; there is not yet an AF_PA
 routing integration.
 
 AF_PACKET is intended to run **alongside**, not instead of, the other Linux backends. It receives copies for work that
-only needs observation. NFQUEUE, the tc eBPF tier and swdivert/lindivert continue to handle work that needs to control an
+only needs observation. NFQUEUE, the tc eBPF tier and lindivert/lindivert continue to handle work that needs to control an
 original packet or inject/reinject packets.
 
 ## 1. Summary
@@ -21,7 +21,7 @@ of whether or when the capture worker reads the copy.
 This is the preferred starting point for Linux sniff-only work when a device-level packet tap provides the required
 traffic visibility and metadata. Enabling this capture tier does not change which backend handles active packet work:
 the engine can consume AF_PACKET copies for discovery, probes or pcap while the matching originals continue through
-NFQUEUE, eBPF or swdivert as required by the active profile. The tc eBPF ring buffer or the kernel module's sniff ring
+NFQUEUE, eBPF or lindivert as required by the active profile. The tc eBPF ring buffer or the kernel module's sniff ring
 remain alternatives when their hook placement or integrated filtering is required.
 
 ## 2. Goals
@@ -39,7 +39,7 @@ remain alternatives when their hook placement or integrated filtering is require
 
 - Holding, delaying, dropping, modifying or reinjecting packets.
 - Reproducing an arbitrary netfilter hook or a WinDivert divert handle's full metadata.
-- Replacing NFQUEUE, eBPF or swdivert for modes that need a userspace verdict, kernel-side packet action, or injection/reinjection.
+- Replacing NFQUEUE, eBPF or lindivert for modes that need a userspace verdict, kernel-side packet action, or injection/reinjection.
 - Promising lossless capture under overload. Packet sockets can report drops, but cannot make the reader keep up.
 - Automatically capturing all interfaces or silently guessing the correct interface.
 
@@ -49,7 +49,7 @@ remain alternatives when their hook placement or integrated filtering is require
                          +--> AF_PACKET socket --> TPACKET_V3 ring --> observation-only consumers
 packet at device tap ----+
                          +--> active path (unchanged by AF_PACKET)
-                              NFQUEUE / tc eBPF / swdivert as selected
+                              NFQUEUE / tc eBPF / lindivert as selected
 ```
 
 The capture worker drains complete ring blocks, applies any userspace consumer logic and returns each block to the
@@ -126,7 +126,7 @@ consumer; truncated records must be marked as truncated.
 
 If a consumer requires hook-level data not available from AF_PACKET, route that consumer to the tc eBPF ring-buffer
 path or another suitable capture mechanism. If it needs to decide the original packet's fate, use NFQUEUE, eBPF or
-swdivert as appropriate. These active backends remain enabled for their work when AF_PACKET is enabled; do not
+lindivert as appropriate. These active backends remain enabled for their work when AF_PACKET is enabled; do not
 silently replace them with packet-socket capture.
 
 ## 8. Privileges and lifecycle
@@ -161,7 +161,7 @@ python3 pocs/linux_kernel_module_backend/bench.py --modes baseline,afpacket --pp
 
 The common benchmark sends a paced UDP flow through a gateway namespace and compares baseline delivery with passive
 capture. It records packets seen, missed packets, end-to-end latency and reader/host CPU. Keep the path and snap length
-the same when comparing AF_PACKET with NFQUEUE or swdivert. These measurements characterize the benchmark setup only,
+the same when comparing AF_PACKET with NFQUEUE or lindivert. These measurements characterize the benchmark setup only,
 not every NIC, kernel, traffic pattern or production capture workload.
 
 Before production integration, validate:

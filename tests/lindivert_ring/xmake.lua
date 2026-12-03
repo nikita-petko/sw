@@ -1,4 +1,4 @@
--- Unit tests of the swdivert ring consumer (no root, no module). Run with `xmake test lindivert_ring_test`. Linux only.
+-- Unit tests of the lindivert ring consumer (no root, no module). Run with `xmake test lindivert_ring_test`. Linux only.
 if is_plat("linux") and is_host("linux") then
     target("lindivert_ring_test")
         set_kind("binary")

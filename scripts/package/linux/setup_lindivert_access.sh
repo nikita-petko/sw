@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lets lagsw's kernel-module backend run without root: installs the udev rule that opens /dev/swdivert to a group (70-swdivert.rules, next to
+# Lets lagsw's kernel-module backend run without root: installs the udev rule that opens /dev/lindivert to a group (70-lindivert.rules, next to
 # this script), creates the group, adds users to it and optionally gives the lagsw executable the capabilities it needs.
 #
 # usage: setup_lindivert_access.sh install [--group lagsw] [--user NAME]... [--lagsw PATH] [--dry-run]
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RULE_NAME="70-swdivert.rules"
+RULE_NAME="70-lindivert.rules"
 RULES_DIR="${LAGSW_UDEV_RULES_DIR:-/etc/udev/rules.d}"
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -81,8 +81,8 @@ case "$action" in
         if command -v udevadm > /dev/null; then
             run udevadm control --reload-rules
             # A module that is loaded already has its node: have udev apply the rule to it now
-            if [[ -e /dev/swdivert || $dry_run -eq 1 ]]; then
-                run udevadm trigger --action=change --subsystem-match=misc --sysname-match=swdivert
+            if [[ -e /dev/lindivert || $dry_run -eq 1 ]]; then
+                run udevadm trigger --action=change --subsystem-match=misc --sysname-match=lindivert
                 run udevadm settle
             fi
         else
@@ -93,7 +93,7 @@ case "$action" in
             command -v setcap > /dev/null || [[ $dry_run -eq 1 ]] || die "setcap was not found (libcap)"
             run setcap cap_net_admin,cap_sys_module+ep "$lagsw"
         fi
-        echo "done: /dev/swdivert is opened to the group '$group'."
+        echo "done: /dev/lindivert is opened to the group '$group'."
         [[ ${#users[@]} -gt 0 ]] && echo "Users added: ${users[*]} (they have to log in again before the group applies)."
         ;;
 
@@ -107,7 +107,7 @@ case "$action" in
     status)
         if [[ -f "$RULES_DIR/$RULE_NAME" ]]; then echo "rule:   installed ($RULES_DIR/$RULE_NAME)"; else echo "rule:   not installed"; fi
         if getent group "$group" > /dev/null; then echo "group:  $group, members: $(getent group "$group" | cut -d: -f4)"; else echo "group:  $group does not exist"; fi
-        if [[ -e /dev/swdivert ]]; then echo "device: $(stat -c '%A %U:%G' /dev/swdivert)"; else echo "device: /dev/swdivert does not exist (the module is not loaded)"; fi
+        if [[ -e /dev/lindivert ]]; then echo "device: $(stat -c '%A %U:%G' /dev/lindivert)"; else echo "device: /dev/lindivert does not exist (the module is not loaded)"; fi
         if [[ -n "$lagsw" ]]; then
             if command -v getcap > /dev/null; then echo "caps:   $(getcap "$lagsw" 2>/dev/null || true)"; fi
         fi

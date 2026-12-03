@@ -1,4 +1,4 @@
-// Phase 8 stress tools for the swdivert module (pocs/lindivert_hardening.md, steps 10-16). Run in a network namespace with the module loaded:
+// Phase 8 stress tools for the lindivert module (pocs/lindivert_hardening.md, steps 10-16). Run in a network namespace with the module loaded:
 //   swbench stress teardown [--seconds S] [--seed N]       races on one handle: STOP/START, VERDICT, SET_PROGRAM/SET_FILTER, INJECT,
 //                                                          mmap/munmap, poll and STATS from separate threads while packets flow, then
 //                                                          STOP/close under them, many rounds
@@ -41,10 +41,10 @@
 #include <unistd.h>
 
 #include "filter_program.h"
-#include "swdivert_ring.h"
+#include "lindivert_ring.h"
 
 namespace {
-const char kDev[]		= "/dev/" SWDIVERT_DEVICE_NAME;
+const char kDev[]		= "/dev/" LINDIVERT_DEVICE_NAME;
 uint16_t   g_port		= 9000;
 bool	   g_inject_failures = false;
 
@@ -177,7 +177,7 @@ int open_handle(Handle& h, unsigned flags, int priority, unsigned slots, unsigne
 	args.priority		 = priority;
 	args.hold_ms		 = hold_ms;
 	args.max_held		 = max_held;
-	if (ioctl(fd, SWDIVERT_IOC_OPEN, &args) < 0)
+	if (ioctl(fd, LINDIVERT_IOC_OPEN, &args) < 0)
 	{
 		const int e = errno;
 		close(fd);
@@ -206,7 +206,7 @@ int open_handle(Handle& h, unsigned flags, int priority, unsigned slots, unsigne
 	swdiv_tuple tuple = {};
 	tuple.proto		  = IPPROTO_UDP;
 	tuple.dport		  = htons(g_port);
-	ioctl(fd, SWDIVERT_IOC_SET_FILTER, &tuple);
+	ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple);
 	return 0;
 }
 
@@ -250,7 +250,7 @@ unsigned serve(Handle& h, Rng& rng, unsigned drop_pct)
 		swdiv_verdict_args args	 = {};
 		args.items				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(verdicts.data() + offset));
 		args.count				 = static_cast<__u32>(count);
-		ioctl(h.fd, SWDIVERT_IOC_VERDICT, &args);
+		ioctl(h.fd, LINDIVERT_IOC_VERDICT, &args);
 		offset += count;
 	}
 	return static_cast<unsigned>(verdicts.size());
@@ -258,13 +258,13 @@ unsigned serve(Handle& h, Rng& rng, unsigned drop_pct)
 
 bool start_handle(Handle& h)
 {
-	return ioctl(h.fd, SWDIVERT_IOC_START) == 0;
+	return ioctl(h.fd, LINDIVERT_IOC_START) == 0;
 }
 
 swdiv_stats stats_of(const Handle& h)
 {
 	swdiv_stats stats = {};
-	ioctl(h.fd, SWDIVERT_IOC_STATS, &stats);
+	ioctl(h.fd, LINDIVERT_IOC_STATS, &stats);
 	return stats;
 }
 
@@ -489,7 +489,7 @@ int run_teardown(const Opts& opts)
 		Rng		 rng(static_cast<uint64_t>(seed) * 7919 + rounds);
 		Handle	 h;
 		const unsigned flags = (rng.below(3) ? SWDIV_OPEN_HOLD : 0u) | random_layers(rng);
-		if (open_handle(h, flags, static_cast<int>(rng.below(7)) * 100 - 300, 256, 2048 + SWDIVERT_SLOT_HDR_BYTES, rng.below(2) ? 20 : 0, rng.below(2) ? 64 : 0))
+		if (open_handle(h, flags, static_cast<int>(rng.below(7)) * 100 - 300, 256, 2048 + LINDIVERT_SLOT_HDR_BYTES, rng.below(2) ? 20 : 0, rng.below(2) ? 64 : 0))
 		{
 			++open_failed;
 			continue;
@@ -553,7 +553,7 @@ int run_teardown(const Opts& opts)
 				swdiv_verdict_args args = {};
 				args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
 				args.count				= count;
-				note(ioctl(fd, SWDIVERT_IOC_VERDICT, &args));
+				note(ioctl(fd, LINDIVERT_IOC_VERDICT, &args));
 			}
 		});
 		threads.emplace_back([&, s = rng.next()] {	// STOP and START
@@ -561,7 +561,7 @@ int run_teardown(const Opts& opts)
 			Rng r(s);
 			while (!done)
 			{
-				note(ioctl(fd, r.below(2) ? SWDIVERT_IOC_STOP : SWDIVERT_IOC_START));
+				note(ioctl(fd, r.below(2) ? LINDIVERT_IOC_STOP : LINDIVERT_IOC_START));
 				usleep(r.below(1500));
 			}
 		});
@@ -577,7 +577,7 @@ int run_teardown(const Opts& opts)
 					swdiv_tuple t = {};
 					t.proto		  = r.below(3) ? IPPROTO_UDP : 0;
 					t.dport		  = r.below(3) ? htons(g_port) : 0;
-					note(ioctl(fd, SWDIVERT_IOC_SET_FILTER, &t));
+					note(ioctl(fd, LINDIVERT_IOC_SET_FILTER, &t));
 				}
 				usleep(r.below(800));
 			}
@@ -593,7 +593,7 @@ int run_teardown(const Opts& opts)
 				args.len			   = static_cast<__u32>(build_udp_packet(packet, 12 + r.below(400)));
 				args.flags			   = SWDIV_CALC_IP | SWDIV_CALC_L4;
 				args.ifindex		   = lo;
-				note(ioctl(fd, SWDIVERT_IOC_INJECT, &args));
+				note(ioctl(fd, LINDIVERT_IOC_INJECT, &args));
 				usleep(r.below(600));
 			}
 		});
@@ -630,14 +630,14 @@ int run_teardown(const Opts& opts)
 				pollfd p = {fd, POLLIN, 0};
 				poll(&p, 1, 1);
 				swdiv_stats stats;
-				note(ioctl(fd, SWDIVERT_IOC_STATS, &stats));
+				note(ioctl(fd, LINDIVERT_IOC_STATS, &stats));
 			}
 		});
 
 		usleep(30000 + rng.below(120000));
 		switch (rng.below(3))
 		{
-			case 0: ioctl(fd, SWDIVERT_IOC_STOP); close(fd); break;
+			case 0: ioctl(fd, LINDIVERT_IOC_STOP); close(fd); break;
 			case 1: close(fd); break;
 			default: close(fd); usleep(rng.below(3000)); break;
 		}
@@ -652,7 +652,7 @@ int run_teardown(const Opts& opts)
 	// What is left behind must still work
 	Handle h;
 	Rng	   rng(1);
-	const int rc = open_handle(h, SWDIV_OPEN_LOCAL_OUT, 0, 64, 2048 + SWDIVERT_SLOT_HDR_BYTES);
+	const int rc = open_handle(h, SWDIV_OPEN_LOCAL_OUT, 0, 64, 2048 + LINDIVERT_SLOT_HDR_BYTES);
 	const bool still_works = rc == 0 && start_handle(h);
 	close_handle(h);
 	std::printf("stress_teardown rounds=%llu open_failed=%llu ioctl_ok=%llu ioctl_failed=%llu still_works=%d\n",
@@ -687,7 +687,7 @@ int run_chains(const Opts& opts)
 		const unsigned flags = pool ? (SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_LOCAL_IN) : ((rng.below(4) ? SWDIV_OPEN_HOLD : 0u) | random_layers(rng));
 		const int	   prio	 = pool ? 0 : priorities[rng.below(7)];
 		started[i]			 = false;
-		if (open_handle(hs[i], flags, prio, 512, 2048 + SWDIVERT_SLOT_HDR_BYTES) == 0)
+		if (open_handle(hs[i], flags, prio, 512, 2048 + LINDIVERT_SLOT_HDR_BYTES) == 0)
 			started[i] = start_handle(hs[i]);
 	};
 	for (size_t i = 0; i < count; ++i)
@@ -724,7 +724,7 @@ int run_chains(const Opts& opts)
 			++actions;
 			switch (rng.below(5))
 			{
-				case 0: ioctl(hs[i].fd, SWDIVERT_IOC_STOP); started[i] = false; break;
+				case 0: ioctl(hs[i].fd, LINDIVERT_IOC_STOP); started[i] = false; break;
 				case 1: if (!started[i]) started[i] = start_handle(hs[i]); break;
 				case 2: case 3: reopen(i); break;
 				default:
@@ -744,7 +744,7 @@ int run_chains(const Opts& opts)
 	// Stopping hands every held packet back; then everything that was sent has to arrive, once
 	for (auto& h : hs)
 		if (h.fd >= 0)
-			ioctl(h.fd, SWDIVERT_IOC_STOP);
+			ioctl(h.fd, LINDIVERT_IOC_STOP);
 	for (int i = 0; i < 200; ++i)
 	{
 		serve_all();
@@ -797,7 +797,7 @@ struct ChurnResult
 	// --baseline yes: the same namespaces and traffic without the module, to tell its cost from the kernel's own
 	if (!baseline)
 	{
-		if (open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_LOCAL_IN, 0, 128, 2048 + SWDIVERT_SLOT_HDR_BYTES, 0, 0, false))
+		if (open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT | SWDIV_OPEN_LOCAL_IN, 0, 128, 2048 + LINDIVERT_SLOT_HDR_BYTES, 0, 0, false))
 			_exit(13);
 		if (!start_handle(h))
 			_exit(14);
@@ -909,7 +909,7 @@ int limit_held()
 	if (!net.up(kPackets))
 		return std::fprintf(stderr, "limit_held: sockets: %s\n", std::strerror(errno)), 1;
 	Handle h;
-	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 65536, 2048 + SWDIVERT_SLOT_HDR_BYTES, 120000, SWDIV_MAX_HELD))
+	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 65536, 2048 + LINDIVERT_SLOT_HDR_BYTES, 120000, SWDIV_MAX_HELD))
 		return std::fprintf(stderr, "limit_held: open: %s\n", std::strerror(e)), 1;
 	start_handle(h);
 	for (uint64_t i = 0; i < kPackets; ++i)
@@ -940,7 +940,7 @@ int limit_expiry()
 	if (!net.up(kPackets))
 		return std::fprintf(stderr, "limit_expiry: sockets: %s\n", std::strerror(errno)), 1;
 	Handle h;
-	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 4096, 2048 + SWDIVERT_SLOT_HDR_BYTES, 1, 0, false))
+	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 4096, 2048 + LINDIVERT_SLOT_HDR_BYTES, 1, 0, false))
 		return std::fprintf(stderr, "limit_expiry: open: %s\n", std::strerror(e)), 1;
 	start_handle(h);
 	fail_this_thread();
@@ -971,7 +971,7 @@ int limit_fork()
 	if (!net.up(64))
 		return std::fprintf(stderr, "limit_fork: sockets: %s\n", std::strerror(errno)), 1;
 	Handle h;
-	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 64, 2048 + SWDIVERT_SLOT_HDR_BYTES, 60000, 0, false))
+	if (const int e = open_handle(h, SWDIV_OPEN_HOLD | SWDIV_OPEN_LOCAL_OUT, 0, 64, 2048 + LINDIVERT_SLOT_HDR_BYTES, 60000, 0, false))
 		return std::fprintf(stderr, "limit_fork: open: %s\n", std::strerror(e)), 1;
 	start_handle(h);
 	for (int i = 0; i < 10; ++i)
@@ -981,7 +981,7 @@ int limit_fork()
 	{
 		// The child owns the same open file: it can still use it
 		swdiv_stats s = {};
-		const int	rc = ioctl(h.fd, SWDIVERT_IOC_STATS, &s);
+		const int	rc = ioctl(h.fd, LINDIVERT_IOC_STATS, &s);
 		usleep(400000);
 		_exit(rc == 0 && s.held_now == 10 ? 0 : 1);
 	}
@@ -1026,7 +1026,7 @@ int run_cycle(const Opts& opts)
 	const long milliseconds = opts.num("--ms", "100");
 	const bool hold		   = opts.yes("--hold");
 	Handle	   h;
-	if (open_handle(h, (hold ? SWDIV_OPEN_HOLD : 0u) | SWDIV_OPEN_FORWARD, 0, 1024, 2048 + SWDIVERT_SLOT_HDR_BYTES))
+	if (open_handle(h, (hold ? SWDIV_OPEN_HOLD : 0u) | SWDIV_OPEN_FORWARD, 0, 1024, 2048 + LINDIVERT_SLOT_HDR_BYTES))
 	{
 		std::fprintf(stderr, "stress cycle: cannot open a handle: %s\n", std::strerror(errno));
 		return 1;

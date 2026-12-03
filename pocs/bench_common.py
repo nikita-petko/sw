@@ -46,7 +46,7 @@ BACKENDS = {
     "none": dict(os=None, scenarios=["baseline"]),
     "windivert": dict(os="windows", scenarios=["sniff", "hold0", "hold0-batch", "hold2ms"]),
     "nfqueue": dict(os="linux", scenarios=["hold0", "hold0-batch", "hold2ms"], na={"sniff": "NFQUEUE has no copy-only mode: every queued packet needs a verdict"}),
-    "swdivert": dict(os="linux", scenarios=["sniff", "hold0", "hold0-batch", "hold2ms"]),
+    "lindivert": dict(os="linux", scenarios=["sniff", "hold0", "hold0-batch", "hold2ms"]),
     "afpacket": dict(os="linux", scenarios=["sniff"], na={s: "AF_PACKET cannot hold packets" for s in ("hold0", "hold0-batch", "hold2ms")}),
 }
 

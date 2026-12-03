@@ -1,5 +1,5 @@
 // Builders for the capture filter expressions the engine needs (backend::filters). The expressions are in the syntax the NFQUEUE
-// backend's compiler reads, which the swdivert kernel-module backend (backends/lindivert) reads as well, so both link this file.
+// backend's compiler reads, which the lindivert kernel-module backend (backends/lindivert) reads as well, so both link this file.
 #include <string>
 #include <vector>
 

@@ -1,5 +1,5 @@
 // Phase 2 benchmark tools (pocs/linux_kernel_module_backend.md §12): a paced UDP sender, a counting sink and three
-// capture-only sniffers that look at the same forwarded packets: the swdivert ring, AF_PACKET TPACKET_V3 and NFQUEUE.
+// capture-only sniffers that look at the same forwarded packets: the lindivert ring, AF_PACKET TPACKET_V3 and NFQUEUE.
 // All results are printed as one `key=value` line, parsed by bench.py.
 //   swbench flood  --dst IP --port P --pps N --seconds S --size B
 //   swbench sink   --port P
@@ -52,7 +52,7 @@
 
 #include "filter_program.h"
 #include "support.h"
-#include "swdivert_ring.h"
+#include "lindivert_ring.h"
 
 // backend_cmd.cc: the lagsw backend itself (backends/lindivert), driven like the engine drives it
 int run_backend(const std::vector<std::string>& arguments);
@@ -348,7 +348,7 @@ bool install_filter(int fd, const std::string& text)
 	}
 	if (lindivertf::install_program(fd, program) < 0)
 	{
-		std::fprintf(stderr, "swbench: filter '%s': SWDIVERT_IOC_SET_PROGRAM: %s\n", text.c_str(), std::strerror(errno));
+		std::fprintf(stderr, "swbench: filter '%s': LINDIVERT_IOC_SET_PROGRAM: %s\n", text.c_str(), std::strerror(errno));
 		return false;
 	}
 	return true;
@@ -357,17 +357,17 @@ bool install_filter(int fd, const std::string& text)
 // A handle with a ring and no reader, started: enough to count what a filter matches (and, with `priority`, to inject)
 int open_counting_handle(int priority)
 {
-	const int fd = open("/dev/" SWDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
+	const int fd = open("/dev/" LINDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
-		die("open /dev/" SWDIVERT_DEVICE_NAME);
+		die("open /dev/" LINDIVERT_DEVICE_NAME);
 	swdiv_open_args open_args = {};
 	open_args.slots			  = 64;
-	open_args.slot_bytes	  = 2048 + SWDIVERT_SLOT_HDR_BYTES;
+	open_args.slot_bytes	  = 2048 + LINDIVERT_SLOT_HDR_BYTES;
 	open_args.priority		  = priority;
-	if (ioctl(fd, SWDIVERT_IOC_OPEN, &open_args) < 0)
-		die("SWDIVERT_IOC_OPEN");
-	if (ioctl(fd, SWDIVERT_IOC_START) < 0)
-		die("SWDIVERT_IOC_START");
+	if (ioctl(fd, LINDIVERT_IOC_OPEN, &open_args) < 0)
+		die("LINDIVERT_IOC_OPEN");
+	if (ioctl(fd, LINDIVERT_IOC_START) < 0)
+		die("LINDIVERT_IOC_START");
 	return fd;
 }
 
@@ -443,18 +443,18 @@ int run_vmcheck(const Args& args)
 				++user_mismatches;
 
 			swdiv_stats before = {}, after = {};
-			ioctl(under_test, SWDIVERT_IOC_STATS, &before);
+			ioctl(under_test, LINDIVERT_IOC_STATS, &before);
 			swdiv_inject_args inject = {};
 			inject.data				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(packet.data()));
 			inject.len				 = static_cast<__u32>(packet.size());
 			inject.flags			 = SWDIV_CALC_IP | SWDIV_CALC_L4;
 			inject.ifindex			 = vc;
-			if (ioctl(injector, SWDIVERT_IOC_INJECT, &inject) < 0)
+			if (ioctl(injector, LINDIVERT_IOC_INJECT, &inject) < 0)
 			{
 				++dropped_early;
 				continue;
 			}
-			ioctl(under_test, SWDIVERT_IOC_STATS, &after);
+			ioctl(under_test, LINDIVERT_IOC_STATS, &after);
 			++packets;
 			const uint64_t seen = after.seen - before.seen, hit = after.matched - before.matched;
 			if (seen == 0)
@@ -498,7 +498,7 @@ int run_vmcheck(const Args& args)
 	return mismatches == 0 && user_mismatches == 0 && odd == 0 ? 0 : 1;
 }
 
-// The rules of the stable interface (lindivert/module/include/swdivert_abi.h), through the real ioctls: what is reserved or unused has to be zero and
+// The rules of the stable interface (lindivert/module/include/lindivert_abi.h), through the real ioctls: what is reserved or unused has to be zero and
 // is refused otherwise, unknown flags and verdicts and ioctls are refused with the errno that says so, and the answers carry no garbage.
 int run_abicheck(const Args&)
 {
@@ -517,9 +517,9 @@ int run_abicheck(const Args&)
 		}
 	};
 	auto open_device = [] {
-		const int fd = open("/dev/" SWDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
+		const int fd = open("/dev/" LINDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
 		if (fd < 0)
-			die("open /dev/" SWDIVERT_DEVICE_NAME);
+			die("open /dev/" LINDIVERT_DEVICE_NAME);
 		return fd;
 	};
 	auto open_args = [](uint32_t flags) {
@@ -533,39 +533,39 @@ int run_abicheck(const Args&)
 	{
 		const int fd	  = open_device();
 		__u32	  version = 0;
-		expect("the version ioctl answers", ioctl(fd, SWDIVERT_IOC_VERSION, &version), 0);
+		expect("the version ioctl answers", ioctl(fd, LINDIVERT_IOC_VERSION, &version), 0);
 		++cases;
-		if (version != SWDIVERT_ABI_VERSION || version != 1)
+		if (version != LINDIVERT_ABI_VERSION || version != 1)
 		{
 			++failed;
 			std::fprintf(stderr, "abicheck FAIL: the module reports ABI version %u\n", version);
 		}
 		swdiv_open_args a = open_args(SWDIV_OPEN_HOLD);
 		a.reserved3		  = 1;
-		expect("OPEN: reserved field set", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
+		expect("OPEN: reserved field set", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
 		a = open_args(0x10);
-		expect("OPEN: an unknown flag", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
+		expect("OPEN: an unknown flag", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
 		a		   = open_args(SWDIV_OPEN_HOLD);
 		a.priority = 30001;
-		expect("OPEN: priority out of range", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
+		expect("OPEN: priority out of range", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
 		a		  = open_args(SWDIV_OPEN_HOLD);
 		a.hold_ms = SWDIV_MAX_HOLD_MS + 1;
-		expect("OPEN: hold_ms above the limit", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
+		expect("OPEN: hold_ms above the limit", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
 		a		   = open_args(SWDIV_OPEN_HOLD);
 		a.max_held = SWDIV_MAX_HELD + 1;
-		expect("OPEN: max_held above the limit", ioctl(fd, SWDIVERT_IOC_OPEN, &a), EINVAL);
+		expect("OPEN: max_held above the limit", ioctl(fd, LINDIVERT_IOC_OPEN, &a), EINVAL);
 		a = open_args(SWDIV_OPEN_HOLD);
-		expect("OPEN: a valid request", ioctl(fd, SWDIVERT_IOC_OPEN, &a), 0);
+		expect("OPEN: a valid request", ioctl(fd, LINDIVERT_IOC_OPEN, &a), 0);
 
 		swdiv_tuple tuple = {};
 		tuple.reserved[1] = 1;
-		expect("SET_FILTER: reserved bytes set", ioctl(fd, SWDIVERT_IOC_SET_FILTER, &tuple), EINVAL);
+		expect("SET_FILTER: reserved bytes set", ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple), EINVAL);
 		tuple = {};
-		expect("SET_FILTER: all zero", ioctl(fd, SWDIVERT_IOC_SET_FILTER, &tuple), 0);
+		expect("SET_FILTER: all zero", ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple), 0);
 
 		swdiv_stats stats;
 		std::memset(&stats, 0xFF, sizeof(stats));
-		expect("STATS answers", ioctl(fd, SWDIVERT_IOC_STATS, &stats), 0);
+		expect("STATS answers", ioctl(fd, LINDIVERT_IOC_STATS, &stats), 0);
 		bool reserved_zero = true;
 		for (const __u64 word : stats.reserved)
 			reserved_zero = reserved_zero && word == 0;
@@ -579,8 +579,8 @@ int run_abicheck(const Args&)
 		expect("an ioctl that does not exist", ioctl(fd, _IO('s', 0x7f)), ENOTTY);
 		swdiv_inject_args early = {};
 		early.len				= 1;
-		expect("INJECT before START", ioctl(fd, SWDIVERT_IOC_INJECT, &early), EINVAL);
-		expect("START", ioctl(fd, SWDIVERT_IOC_START), 0);
+		expect("INJECT before START", ioctl(fd, LINDIVERT_IOC_INJECT, &early), EINVAL);
+		expect("START", ioctl(fd, LINDIVERT_IOC_START), 0);
 
 		swdiv_inject_args inject	 = {};
 		unsigned char	  packet[64] = {};
@@ -588,25 +588,25 @@ int run_abicheck(const Args&)
 		inject.len					 = sizeof(packet);
 		inject.ifindex				 = 1;
 		inject.reserved				 = 1;
-		expect("INJECT: reserved field set", ioctl(fd, SWDIVERT_IOC_INJECT, &inject), EINVAL);
+		expect("INJECT: reserved field set", ioctl(fd, LINDIVERT_IOC_INJECT, &inject), EINVAL);
 		inject.reserved = 0;
 		inject.flags	= 0x8;
-		expect("INJECT: an unknown flag", ioctl(fd, SWDIVERT_IOC_INJECT, &inject), EINVAL);
+		expect("INJECT: an unknown flag", ioctl(fd, LINDIVERT_IOC_INJECT, &inject), EINVAL);
 		inject.flags = 0;
 		inject.len	 = 0;
-		expect("INJECT: no bytes", ioctl(fd, SWDIVERT_IOC_INJECT, &inject), EINVAL);
+		expect("INJECT: no bytes", ioctl(fd, LINDIVERT_IOC_INJECT, &inject), EINVAL);
 
 		swdiv_verdict	   items[8] = {};
 		swdiv_verdict_args args		= {};
 		args.items					= static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
 		args.count					= 1;
 		args.reserved				= 1;
-		expect("VERDICT: reserved field set", ioctl(fd, SWDIVERT_IOC_VERDICT, &args), EINVAL);
+		expect("VERDICT: reserved field set", ioctl(fd, LINDIVERT_IOC_VERDICT, &args), EINVAL);
 		args.reserved = 0;
 		args.count	  = 0;
-		expect("VERDICT: no items", ioctl(fd, SWDIVERT_IOC_VERDICT, &args), EINVAL);
+		expect("VERDICT: no items", ioctl(fd, LINDIVERT_IOC_VERDICT, &args), EINVAL);
 		args.count = SWDIV_MAX_VERDICTS + 1;
-		expect("VERDICT: too many items", ioctl(fd, SWDIVERT_IOC_VERDICT, &args), EINVAL);
+		expect("VERDICT: too many items", ioctl(fd, LINDIVERT_IOC_VERDICT, &args), EINVAL);
 
 		// One call, several items: each carries its own status
 		struct Item
@@ -639,7 +639,7 @@ int run_abicheck(const Args&)
 		for (size_t index = 0; index < sizeof(list) / sizeof(list[0]); ++index)
 			items[index] = list[index].v;
 		args.count = sizeof(list) / sizeof(list[0]);
-		expect("VERDICT: a list of items", ioctl(fd, SWDIVERT_IOC_VERDICT, &args), 0);
+		expect("VERDICT: a list of items", ioctl(fd, LINDIVERT_IOC_VERDICT, &args), 0);
 		for (size_t index = 0; index < sizeof(list) / sizeof(list[0]); ++index)
 		{
 			++cases;
@@ -659,12 +659,12 @@ int run_abicheck(const Args&)
 		// A handle that does not hold has no verdicts to give
 		const int		fd = open_device();
 		swdiv_open_args a  = open_args(0);
-		expect("OPEN (sniffing)", ioctl(fd, SWDIVERT_IOC_OPEN, &a), 0);
+		expect("OPEN (sniffing)", ioctl(fd, LINDIVERT_IOC_OPEN, &a), 0);
 		swdiv_verdict	   item = {};
 		swdiv_verdict_args args = {};
 		args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(&item));
 		args.count				= 1;
-		expect("VERDICT on a handle that does not hold", ioctl(fd, SWDIVERT_IOC_VERDICT, &args), EINVAL);
+		expect("VERDICT on a handle that does not hold", ioctl(fd, LINDIVERT_IOC_VERDICT, &args), EINVAL);
 		close(fd);
 	}
 	std::printf("abicheck_cases=%d abicheck_failed=%d\n", cases, failed);
@@ -674,9 +674,9 @@ int run_abicheck(const Args&)
 // What SET_PROGRAM has to accept and what it has to refuse, through the real ioctl.
 int run_progcheck(const Args&)
 {
-	const int fd = open("/dev/" SWDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
+	const int fd = open("/dev/" LINDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
-		die("open /dev/" SWDIVERT_DEVICE_NAME);
+		die("open /dev/" LINDIVERT_DEVICE_NAME);
 	struct Case
 	{
 		std::string						   what;
@@ -809,7 +809,7 @@ int run_progcheck(const Args&)
 		args.n_sets				= static_cast<__u32>(c.descs.size());
 		args.sets				= static_cast<__u64>(reinterpret_cast<uintptr_t>(c.descs.data()));
 		errno					= 0;
-		const int result		= ioctl(fd, SWDIVERT_IOC_SET_PROGRAM, &args);
+		const int result		= ioctl(fd, LINDIVERT_IOC_SET_PROGRAM, &args);
 		const int got			= result == 0 ? 0 : errno;
 		if (got != c.expect_errno)
 		{
@@ -824,7 +824,7 @@ int run_progcheck(const Args&)
 	// Bad arguments of the call itself
 	auto expect = [&](const char* what, swdiv_program_args args, int expected) {
 		errno			 = 0;
-		const int result = ioctl(fd, SWDIVERT_IOC_SET_PROGRAM, &args);
+		const int result = ioctl(fd, LINDIVERT_IOC_SET_PROGRAM, &args);
 		const int got	 = result == 0 ? 0 : errno;
 		if (got != expected)
 		{
@@ -874,21 +874,21 @@ int run_fuzz(const Args& args)
 		return rng;
 	};
 
-	const int fd = open("/dev/" SWDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
+	const int fd = open("/dev/" LINDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
-		die("open /dev/" SWDIVERT_DEVICE_NAME);
+		die("open /dev/" LINDIVERT_DEVICE_NAME);
 	swdiv_open_args open_args = {};
 	open_args.slots			  = 256;
-	open_args.slot_bytes	  = 2048 + SWDIVERT_SLOT_HDR_BYTES;
+	open_args.slot_bytes	  = 2048 + LINDIVERT_SLOT_HDR_BYTES;
 	open_args.flags			  = SWDIV_OPEN_HOLD;
-	if (ioctl(fd, SWDIVERT_IOC_OPEN, &open_args) < 0)
-		die("SWDIVERT_IOC_OPEN");
+	if (ioctl(fd, LINDIVERT_IOC_OPEN, &open_args) < 0)
+		die("LINDIVERT_IOC_OPEN");
 	swdiv_tuple tuple = {};
 	tuple.proto		  = IPPROTO_UDP;
 	tuple.dport		  = htons(9000);
-	ioctl(fd, SWDIVERT_IOC_SET_FILTER, &tuple);
-	if (ioctl(fd, SWDIVERT_IOC_START) < 0)
-		die("SWDIVERT_IOC_START");
+	ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple);
+	if (ioctl(fd, LINDIVERT_IOC_START) < 0)
+		die("LINDIVERT_IOC_START");
 	stress_fail_this_thread();
 
 	auto packet = [&]() {
@@ -948,7 +948,7 @@ int run_fuzz(const Args& args)
 					inject.len				 = static_cast<__u32>(p.size());
 					inject.flags			 = flag_choices[next() % 6];
 					inject.ifindex			 = ifindex;
-					count(ioctl(fd, SWDIVERT_IOC_INJECT, &inject));
+					count(ioctl(fd, LINDIVERT_IOC_INJECT, &inject));
 					break;
 				}
 			case 2:
@@ -960,7 +960,7 @@ int run_fuzz(const Args& args)
 					inject.flags	= flag_choices[next() % 6];
 					inject.ifindex	= next() % 2 ? ifindex : static_cast<unsigned>(next() % 100000);
 					inject.reserved = next() % 8 == 0;
-					count(ioctl(fd, SWDIVERT_IOC_INJECT, &inject));
+					count(ioctl(fd, LINDIVERT_IOC_INJECT, &inject));
 					break;
 				}
 			case 3:
@@ -973,7 +973,7 @@ int run_fuzz(const Args& args)
 					swdiv_verdict_args args = {};
 					args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(&verdict));
 					args.count				= 1;
-					const int result		= ioctl(fd, SWDIVERT_IOC_VERDICT, &args);
+					const int result		= ioctl(fd, LINDIVERT_IOC_VERDICT, &args);
 					if (result == 0 && verdict.status != 0)
 					{
 						errno = static_cast<int>(verdict.status);
@@ -1021,7 +1021,7 @@ int run_fuzz(const Args& args)
 					pargs.n_insns			 = static_cast<__u32>(insns.size());
 					pargs.n_sets			 = static_cast<__u32>(descs.size());
 					pargs.sets				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(descs.data()));
-					count(ioctl(fd, SWDIVERT_IOC_SET_PROGRAM, &pargs));
+					count(ioctl(fd, LINDIVERT_IOC_SET_PROGRAM, &pargs));
 					break;
 				}
 			case 7:
@@ -1033,7 +1033,7 @@ int run_fuzz(const Args& args)
 					pargs.sets				 = next() % 2 ? 0 : static_cast<__u64>(next());
 					pargs.n_sets			 = next() % 2 ? static_cast<__u32>(next() % 100) : static_cast<__u32>(next());
 					pargs.reserved			 = next() % 8 == 0;
-					count(ioctl(fd, SWDIVERT_IOC_SET_PROGRAM, &pargs));
+					count(ioctl(fd, LINDIVERT_IOC_SET_PROGRAM, &pargs));
 					break;
 				}
 			default:
@@ -1046,14 +1046,14 @@ int run_fuzz(const Args& args)
 					args.items	  = next() % 8 ? static_cast<__u64>(reinterpret_cast<uintptr_t>(&verdict)) : static_cast<__u64>(next());
 					args.count	  = next() % 8 ? 1 : static_cast<__u32>(next());
 					args.reserved = next() % 16 == 0;
-					count(ioctl(fd, SWDIVERT_IOC_VERDICT, &args));
+					count(ioctl(fd, LINDIVERT_IOC_VERDICT, &args));
 					break;
 				}
 		}
 	}
-	ioctl(fd, SWDIVERT_IOC_STOP);
+	ioctl(fd, LINDIVERT_IOC_STOP);
 	swdiv_stats stats = {};
-	ioctl(fd, SWDIVERT_IOC_STATS, &stats);
+	ioctl(fd, LINDIVERT_IOC_STATS, &stats);
 	std::printf(
 		"fuzz_iterations=%ld fuzz_ok=%llu fuzz_einval=%llu fuzz_enoent=%llu fuzz_efault=%llu fuzz_other=%llu injected=%llu "
 		"inject_failed=%llu\n",
@@ -1290,7 +1290,7 @@ struct SniffResult
 	uint64_t dropped  = 0;
 	uint64_t bytes	  = 0;
 	uint64_t polls	  = 0;	// poll() calls that had to wait, i.e. how often the reader went to sleep
-	uint64_t wakeups  = 0;	// kernel-side wake_up() calls (swdivert only)
+	uint64_t wakeups  = 0;	// kernel-side wake_up() calls (lindivert only)
 	// The same split as wdbench hold, so the backends can be compared part by part:
 	Samples cap;   // sender stamp -> the reader saw the packet
 	Samples over;  // verdict due time -> verdict call made (only when the hold has a delay)
@@ -1464,7 +1464,7 @@ void flush_verdicts(HoldState& hold, Samples* send = nullptr)
 		args.items				 = static_cast<__u64>(reinterpret_cast<uintptr_t>(hold.batch.data() + offset));
 		args.count				 = static_cast<__u32>(count);
 		const uint64_t before	 = now_ns();
-		const int	   rc		 = ioctl(hold.fd, SWDIVERT_IOC_VERDICT, &args);
+		const int	   rc		 = ioctl(hold.fd, LINDIVERT_IOC_VERDICT, &args);
 		if (send)
 			send->add(before, now_ns());
 		if (rc < 0)
@@ -1510,22 +1510,22 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 	const long	   snap		 = args.num("--snap", "224");
 	const long	   slots	 = args.num("--slots", "16384");
 
-	const int fd = open("/dev/" SWDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
+	const int fd = open("/dev/" LINDIVERT_DEVICE_NAME, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
-		die("open /dev/" SWDIVERT_DEVICE_NAME " (is the module loaded, and are you root?)");
+		die("open /dev/" LINDIVERT_DEVICE_NAME " (is the module loaded, and are you root?)");
 	__u32 version = 0;
-	if (ioctl(fd, SWDIVERT_IOC_VERSION, &version) < 0 || version != SWDIVERT_ABI_VERSION)
+	if (ioctl(fd, LINDIVERT_IOC_VERSION, &version) < 0 || version != LINDIVERT_ABI_VERSION)
 	{
-		std::fprintf(stderr, "swbench: swdivert ABI mismatch (module %u, tool %d)\n", version, SWDIVERT_ABI_VERSION);
+		std::fprintf(stderr, "swbench: lindivert ABI mismatch (module %u, tool %d)\n", version, LINDIVERT_ABI_VERSION);
 		return 1;
 	}
 	swdiv_open_args open_args = {};
 	open_args.slots			  = static_cast<__u32>(slots);
-	open_args.slot_bytes	  = static_cast<__u32>(snap + SWDIVERT_SLOT_HDR_BYTES);
+	open_args.slot_bytes	  = static_cast<__u32>(snap + LINDIVERT_SLOT_HDR_BYTES);
 	open_args.flags			  = hold_mode ? SWDIV_OPEN_HOLD : 0;
 	open_args.priority		  = static_cast<__s32>(args.num("--prio", "0"));
-	if (ioctl(fd, SWDIVERT_IOC_OPEN, &open_args) < 0)
-		die("SWDIVERT_IOC_OPEN");
+	if (ioctl(fd, LINDIVERT_IOC_OPEN, &open_args) < 0)
+		die("LINDIVERT_IOC_OPEN");
 	void* data = mmap(nullptr, open_args.data_bytes, PROT_READ, MAP_SHARED, fd, 0);
 	if (data == MAP_FAILED)
 		die("mmap ring");
@@ -1549,8 +1549,8 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 		swdiv_tuple tuple = {};
 		tuple.proto		  = args.get("--proto", "udp") == "tcp" ? IPPROTO_TCP : IPPROTO_UDP;
 		tuple.dport		  = htons(static_cast<uint16_t>(port));
-		if (ioctl(fd, SWDIVERT_IOC_SET_FILTER, &tuple) < 0)
-			die("SWDIVERT_IOC_SET_FILTER");
+		if (ioctl(fd, LINDIVERT_IOC_SET_FILTER, &tuple) < 0)
+			die("LINDIVERT_IOC_SET_FILTER");
 	}
 	const long swap_ms = args.num("--swap-ms", "0");
 	uint64_t   swap_at = 0;
@@ -1559,8 +1559,8 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 	swdiv_ring_view view;
 	swdiv_ring_view_init(&view, data, open_args.hdr_bytes, static_cast<swdiv_cons*>(cons));
 	install_signals();
-	if (ioctl(fd, SWDIVERT_IOC_START) < 0)
-		die("SWDIVERT_IOC_START");
+	if (ioctl(fd, LINDIVERT_IOC_START) < 0)
+		die("LINDIVERT_IOC_START");
 	announce_ready();
 
 	SniffResult result;
@@ -1601,7 +1601,7 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 						inject.len				 = static_cast<__u32>(copy.size());
 						inject.flags			 = SWDIV_CALC_IP | SWDIV_CALC_L4;
 						inject.ifindex			 = inject_if;
-						(ioctl(fd, SWDIVERT_IOC_INJECT, &inject) == 0 ? hold.injected : hold.inject_errors)++;
+						(ioctl(fd, LINDIVERT_IOC_INJECT, &inject) == 0 ? hold.injected : hold.inject_errors)++;
 					}
 				}
 				uint32_t				   flags = 0;
@@ -1654,9 +1654,9 @@ int sniff_swdiv(const Args& args, bool hold_mode)
 	swdiv_ring_release(&view, rest);
 
 	// Stop first: it resumes whatever is still held, which the statistics then show as `flushed`
-	ioctl(fd, SWDIVERT_IOC_STOP);
+	ioctl(fd, LINDIVERT_IOC_STOP);
 	swdiv_stats stats = {};
-	ioctl(fd, SWDIVERT_IOC_STATS, &stats);
+	ioctl(fd, LINDIVERT_IOC_STATS, &stats);
 	result.dropped = stats.dropped_full;
 	result.wakeups = stats.wakeups;
 	print_result(result, cpu_ms_self());

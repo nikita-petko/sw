@@ -1,4 +1,4 @@
-// Linux packet backend on the swdivert kernel module (pocs/linux_kernel_module_backend.md): the module matches packets with a filter
+// Linux packet backend on the lindivert kernel module (pocs/linux_kernel_module_backend.md): the module matches packets with a filter
 // program, copies them into a ring shared with this process and, for a channel that does not only sniff, holds the original until
 // the engine sends (resumes) or discards (drops) it. The same contract as the NFQUEUE backend, without the netlink round trip per
 // packet and without nftables.
@@ -22,8 +22,8 @@
 #include "module.h"
 #include "packet_backend.h"
 #include "payload_hash.h"
-#include "swdivert_abi.h"
-#include "swdivert_ring.h"
+#include "lindivert_abi.h"
+#include "lindivert_ring.h"
 
 #include "../linux_shared/privileges.h"
 
@@ -103,9 +103,9 @@ namespace {
 			open_args.priority = options.priority;
 			open_args.hold_ms  = kHoldMs;
 			open_args.max_held = kMaxHeld;
-			if (::ioctl(fd_, SWDIVERT_IOC_OPEN, &open_args) < 0)
+			if (::ioctl(fd_, LINDIVERT_IOC_OPEN, &open_args) < 0)
 			{
-				error = std::string("SWDIVERT_IOC_OPEN failed: ") + std::strerror(errno) +
+				error = std::string("LINDIVERT_IOC_OPEN failed: ") + std::strerror(errno) +
 						(errno == EPERM ? " (CAP_NET_ADMIN is required)" : "");
 				return false;
 			}
@@ -133,9 +133,9 @@ namespace {
 				error = std::string("the module refused the filter program: ") + std::strerror(errno);
 				return false;
 			}
-			if (::ioctl(fd_, SWDIVERT_IOC_START) < 0)
+			if (::ioctl(fd_, LINDIVERT_IOC_START) < 0)
 			{
-				error = std::string("SWDIVERT_IOC_START failed: ") + std::strerror(errno);
+				error = std::string("LINDIVERT_IOC_START failed: ") + std::strerror(errno);
 				return false;
 			}
 			description_ = describe_layers(program.layers);
@@ -194,15 +194,15 @@ namespace {
 					if (errno == EINTR)
 						continue;
 					error = std::string("poll failed: ") + std::strerror(errno);
-					LOG_ERROR("swdivert channel: %s", error.c_str());
+					LOG_ERROR("lindivert channel: %s", error.c_str());
 					return IoStatus::error;
 				}
 				if ((fds[1].revents & POLLIN) != 0 || shutdown_.load())
 					return IoStatus::closed;
 				if ((fds[0].revents & (POLLERR | POLLNVAL)) != 0)
 				{
-					error = "the swdivert device reported an error";
-					LOG_ERROR("swdivert channel: %s", error.c_str());
+					error = "the lindivert device reported an error";
+					LOG_ERROR("lindivert channel: %s", error.c_str());
 					return IoStatus::error;
 				}
 			}
@@ -236,7 +236,7 @@ namespace {
 				return;
 			}
 			if (count >= 2)
-				LOG_DEBUG("swdivert channel: batch resume of %zu packets", count);
+				LOG_DEBUG("lindivert channel: batch resume of %zu packets", count);
 			std::vector<swdiv_verdict> verdicts(count);
 			for (size_t index = 0; index < count; ++index)
 				verdicts[index] = make_resume(items[index].packet, items[index].length, *items[index].meta);
@@ -268,7 +268,7 @@ namespace {
 			item.verdict	   = SWDIV_V_DROP;
 			std::string error;
 			if (submit(&item, 1, error) == IoStatus::ok && item.status != 0 && item.status != ENOENT)
-				LOG_WARN("swdivert channel: dropping packet %llu failed: %s",
+				LOG_WARN("lindivert channel: dropping packet %llu failed: %s",
 						 static_cast<unsigned long long>(item.id),
 						 std::strerror(static_cast<int>(item.status)));
 		}
@@ -301,7 +301,7 @@ namespace {
 			}
 			// Stopping resumes everything still held, so nothing is left behind when the channel goes away
 			if (fd_ >= 0 && started_)
-				::ioctl(fd_, SWDIVERT_IOC_STOP);
+				::ioctl(fd_, LINDIVERT_IOC_STOP);
 			if (data_ != nullptr)
 				::munmap(data_, data_bytes_);
 			if (cons_ != nullptr)
@@ -312,12 +312,12 @@ namespace {
 			if (event_fd_ >= 0)
 				::close(event_fd_);
 			fd_ = event_fd_ = -1;
-			LOG_DEBUG("swdivert channel closed (%llu packets passed through unchanged, %llu verdicts came too late)",
+			LOG_DEBUG("lindivert channel closed (%llu packets passed through unchanged, %llu verdicts came too late)",
 					  static_cast<unsigned long long>(passed_through_.load()),
 					  static_cast<unsigned long long>(late_.load()));
 		}
 
-		bool	 read_stats(swdiv_stats& stats) const { return fd_ >= 0 && ::ioctl(fd_, SWDIVERT_IOC_STATS, &stats) == 0; }
+		bool	 read_stats(swdiv_stats& stats) const { return fd_ >= 0 && ::ioctl(fd_, LINDIVERT_IOC_STATS, &stats) == 0; }
 		uint64_t late() const { return late_.load(); }
 		uint64_t passed_through() const { return passed_through_.load(); }
 
@@ -345,10 +345,10 @@ namespace {
 			swdiv_verdict_args args = {};
 			args.items				= static_cast<__u64>(reinterpret_cast<uintptr_t>(items));
 			args.count				= static_cast<__u32>(count);
-			if (::ioctl(fd_, SWDIVERT_IOC_VERDICT, &args) < 0)
+			if (::ioctl(fd_, LINDIVERT_IOC_VERDICT, &args) < 0)
 			{
-				error = std::string("SWDIVERT_IOC_VERDICT failed: ") + std::strerror(errno);
-				LOG_ERROR("swdivert channel: %s", error.c_str());
+				error = std::string("LINDIVERT_IOC_VERDICT failed: ") + std::strerror(errno);
+				LOG_ERROR("lindivert channel: %s", error.c_str());
 				return IoStatus::error;
 			}
 			return IoStatus::ok;
@@ -366,7 +366,7 @@ namespace {
 				// The packet was already released: the fail-open horizon passed (or the channel is closing). It left unchanged and
 				// late; there is nothing more to do for it.
 				++late_;
-				LOG_WARN("swdivert channel: packet %llu was already released by the module (held longer than %u ms?)",
+				LOG_WARN("lindivert channel: packet %llu was already released by the module (held longer than %u ms?)",
 						 static_cast<unsigned long long>(item.id),
 						 kHoldMs);
 				sent = length;
@@ -375,7 +375,7 @@ namespace {
 			// The module refused the new bytes (not a whole IPv4 packet) and still holds the original: let that go
 			resume_unchanged(item.id);
 			error = std::string("the module refused the packet: ") + std::strerror(static_cast<int>(item.status));
-			LOG_ERROR("swdivert channel: %s (packet %llu)", error.c_str(), static_cast<unsigned long long>(item.id));
+			LOG_ERROR("lindivert channel: %s (packet %llu)", error.c_str(), static_cast<unsigned long long>(item.id));
 			return IoStatus::error;
 		}
 
@@ -459,10 +459,10 @@ std::unique_ptr<PacketChannel> open(const OpenOptions& options, std::string& err
 	auto channel = std::make_unique<LindivertChannel>(options.sniff);
 	if (!channel->start(options, program, error))
 	{
-		LOG_ERROR("swdivert: could not open a channel for filter '%s': %s", options.filter.c_str(), error.c_str());
+		LOG_ERROR("lindivert: could not open a channel for filter '%s': %s", options.filter.c_str(), error.c_str());
 		return nullptr;
 	}
-	LOG_DEBUG("swdivert: opened a %s channel on %s for filter '%s' (priority %d)",
+	LOG_DEBUG("lindivert: opened a %s channel on %s for filter '%s' (priority %d)",
 			  options.sniff ? "sniffing" : "holding",
 			  channel->description().c_str(),
 			  options.filter.c_str(),
@@ -476,7 +476,7 @@ void configure_shaping(const ShapingConfig&)
 
 std::unique_ptr<ShapeStage> open_shape_stage(const ShapeSpec&, std::string& reason)
 {
-	reason = "the swdivert module backend has no kernel shaping stage; packets are held in the module and released by the engine";
+	reason = "the lindivert module backend has no kernel shaping stage; packets are held in the module and released by the engine";
 	return nullptr;
 }
 
@@ -526,19 +526,19 @@ std::string monitor_status(uint64_t /*interval_ms*/, uint32_t backlog_threshold)
 	const bool					backlog	 = held_now >= backlog_threshold;
 	if (losing)
 		LOG_WARN_GROUP(logging::group::lindivert_monitor,
-					   "the swdivert module let %llu packets through unheld (ring or hold limit full)",
+					   "the lindivert module let %llu packets through unheld (ring or hold limit full)",
 					   static_cast<unsigned long long>(lost - previous_lost));
 	if (expiring)
 		LOG_WARN_GROUP(logging::group::lindivert_monitor,
-					   "the swdivert module released %llu held packets on its own (no verdict in time)",
+					   "the lindivert module released %llu held packets on its own (no verdict in time)",
 					   static_cast<unsigned long long>(expired - previous_expired));
 	if (backlog && !previous_backlog)
 		LOG_WARN_GROUP(logging::group::lindivert_monitor,
-					   "%llu packets are held in the swdivert module (threshold %u)",
+					   "%llu packets are held in the lindivert module (threshold %u)",
 					   static_cast<unsigned long long>(held_now),
 					   backlog_threshold);
 	else if (!backlog && previous_backlog)
-		LOG_INFO_GROUP(logging::group::lindivert_monitor, "the swdivert backlog cleared (%llu held)", static_cast<unsigned long long>(held_now));
+		LOG_INFO_GROUP(logging::group::lindivert_monitor, "the lindivert backlog cleared (%llu held)", static_cast<unsigned long long>(held_now));
 	previous_lost	 = lost;
 	previous_expired = expired;
 	previous_backlog = backlog;

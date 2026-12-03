@@ -3,10 +3,10 @@
 covers both ends (see research/packet_backend_comparison.md):
 
     Windows (elevated shell):  python pocs/run_benchmarks.py
-    Linux:                     python3 pocs/run_benchmarks.py        (sudo for the swdivert kernel module rows)
+    Linux:                     python3 pocs/run_benchmarks.py        (sudo for the lindivert kernel module rows)
 
 Windows runs pocs/windivert_benchmark/bench.py (WinDivert). Linux runs pocs/linux_kernel_module_backend/bench.py
-(AF_PACKET, NFQUEUE and, when run as root with swdivert.ko loaded, the kernel module). Both run the same scenarios (baseline,
+(AF_PACKET, NFQUEUE and, when run as root with lindivert.ko loaded, the kernel module). Both run the same scenarios (baseline,
 sniff, hold0, hold0-batch, hold2ms) over the same sweep, take the same measurements and print the same table, defined in
 pocs/bench_common.py: rates 20000,100000, payloads 64,1200, 5 s per run, 3 runs, median.
 
@@ -56,7 +56,7 @@ def is_elevated():
 def module_loaded():
     try:
         with open("/proc/modules") as modules:
-            return any(line.startswith("swdivert ") for line in modules)
+            return any(line.startswith("lindivert ") for line in modules)
     except OSError:
         return False
 
@@ -73,7 +73,7 @@ def machine_details():
     ]
     if not IS_WINDOWS:
         details.append(("kernel", platform.release()))
-        details.append(("swdivert loaded", str(module_loaded())))
+        details.append(("lindivert loaded", str(module_loaded())))
     return details
 
 
@@ -113,7 +113,7 @@ def windows_suite(log, args):
 
 def linux_suite(log, args):
     if not args.no_build:
-        targets = ["swbench"] + (["swdivert"] if is_elevated() else [])
+        targets = ["swbench"] + (["lindivert"] if is_elevated() else [])
         if not build(log, targets, args.dry_run):
             log.line("build failed")
             return 1
@@ -122,7 +122,7 @@ def linux_suite(log, args):
     if is_elevated() and module_loaded():
         modes.append("swdiv")
     elif is_elevated():
-        log.line("swdivert.ko is not loaded (sudo insmod build/linux/x86_64/<mode>/swdivert.ko): skipping the kernel module rows")
+        log.line("lindivert.ko is not loaded (sudo insmod build/linux/x86_64/<mode>/lindivert.ko): skipping the kernel module rows")
     else:
         log.line("not root: skipping the kernel module rows (they need real root and the module loaded)")
     log.line("modes: " + ",".join(modes))

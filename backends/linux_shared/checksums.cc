@@ -1,4 +1,4 @@
-// backend::calc_checksums for the Linux backends (NFQUEUE and swdivert): the engine recomputes the checksums of a packet it modified
+// backend::calc_checksums for the Linux backends (NFQUEUE and lindivert): the engine recomputes the checksums of a packet it modified
 // before sending it back, and both backends hand the bytes to the kernel as they are.
 #include <cstdint>
 

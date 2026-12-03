@@ -311,7 +311,7 @@
         },
         "backend_monitor": {
           "type": "object",
-          "description": "Extra status line with the health of the packet backend: NFQUEUE/nftables (kernel queue depth and drops, table presence), the swdivert module, or WinDivert (handle counters, receive backlog, driver queue delay, driver service state).",
+          "description": "Extra status line with the health of the packet backend: NFQUEUE/nftables (kernel queue depth and drops, table presence), the lindivert module, or WinDivert (handle counters, receive backlog, driver queue delay, driver service state).",
           "properties": {
             "enabled": {
               "type": "boolean",

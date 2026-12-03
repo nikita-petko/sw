@@ -1,4 +1,4 @@
-// Unit tests of the swdivert filter VM (lindivert/module/include/swdivert_vm.h) and of the compiler that produces its programs
+// Unit tests of the lindivert filter VM (lindivert/module/include/lindivert_vm.h) and of the compiler that produces its programs
 // (backends/lindivert/filter_program.cc). No root, no module: this is the same code the kernel runs. The differential test compares compiled
 // programs with a reference evaluator that reads the filter's syntax tree directly.
 #include <chrono>
@@ -474,12 +474,12 @@ void test_compiled_programs_agree_with_the_reference_on_random_filters_and_packe
 }
 
 // Not a pass/fail test: the cost of one run of a typical program on this machine (information for the design document).
-// The interface of /dev/swdivert is declared stable (ABI version 1, lindivert/module/include/swdivert_abi.h): the sizes and the ioctl numbers are
+// The interface of /dev/lindivert is declared stable (ABI version 1, lindivert/module/include/lindivert_abi.h): the sizes and the ioctl numbers are
 // asserted in the header itself, and this writes down the rest, so that a change that would break a program built against it fails here.
 void test_the_abi_is_the_one_that_was_declared_stable()
 {
-	CHECK(SWDIVERT_ABI_VERSION == 1);
-	CHECK(std::string(SWDIVERT_DEVICE_NAME) == "swdivert");
+	CHECK(LINDIVERT_ABI_VERSION == 1);
+	CHECK(std::string(LINDIVERT_DEVICE_NAME) == "lindivert");
 #define OFFSET(type, field, expected) CHECK(offsetof(type, field) == (expected))
 	OFFSET(swdiv_tuple, proto, 0);
 	OFFSET(swdiv_tuple, reserved, 1);
@@ -550,7 +550,7 @@ void test_the_abi_is_the_one_that_was_declared_stable()
 	CHECK(SWDIV_V_RESUME == 1 && SWDIV_V_DROP == 2 && SWDIV_V_RESUME_MOD == 3);
 	CHECK(SWDIV_CALC_IP == 1 && SWDIV_CALC_L4 == 2);
 	CHECK(SWDIV_OPEN_HOLD == 1 && SWDIV_OPEN_LOCAL_IN == 2 && SWDIV_OPEN_LOCAL_OUT == 4 && SWDIV_OPEN_FORWARD == 8);
-	CHECK(SWDIV_SLOT_F_TRUNCATED == 1 && SWDIV_SLOT_F_HELD == 2 && SWDIVERT_SLOT_HDR_BYTES == 48);
+	CHECK(SWDIV_SLOT_F_TRUNCATED == 1 && SWDIV_SLOT_F_HELD == 2 && LINDIVERT_SLOT_HDR_BYTES == 48);
 	CHECK(SWDIV_OP_ACCEPT == 1 && SWDIV_OP_EQ == 2 && SWDIV_OP_NE == 3 && SWDIV_OP_LT == 4 && SWDIV_OP_LE == 5 && SWDIV_OP_GT == 6 &&
 		  SWDIV_OP_GE == 7 && SWDIV_OP_MASK_EQ == 8 && SWDIV_OP_RANGE == 9 && SWDIV_OP_IN_SET == 10 && SWDIV_OP_NOT_IN_SET == 11);
 	CHECK(SWDIV_SRC_IP_PROTO == 1 && SWDIV_SRC_IP_SRC == 2 && SWDIV_SRC_IP_DST == 3 && SWDIV_SRC_IP_TTL == 4 && SWDIV_SRC_IP_TOTLEN == 5 &&
@@ -574,7 +574,7 @@ std::vector<uint8_t> fake_module(const std::string& vermagic, bool elf = true)
 					"\x7f"
 					"ELF",
 					4);
-	const std::string info = std::string("license=GPL") + '\0' + "vermagic=" + vermagic + '\0' + "name=swdivert" + '\0';
+	const std::string info = std::string("license=GPL") + '\0' + "vermagic=" + vermagic + '\0' + "name=lindivert" + '\0';
 	// .modinfo is a run of NUL-terminated strings, the first one preceded by the NUL that ends the section before it
 	image.push_back(0);
 	image.insert(image.end(), info.begin(), info.end());

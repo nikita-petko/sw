@@ -23,7 +23,7 @@
 #include "../linux_shared/privileges.h"
 #include "embedded.h"
 #include "log.h"
-#include "swdivert_abi.h"
+#include "lindivert_abi.h"
 
 extern char** environ;
 
@@ -31,7 +31,7 @@ LOG_DEFAULT_GROUP(logging::group::lindivert)
 
 namespace lindivertb {
 
-const char* const kDevicePath = "/dev/" SWDIVERT_DEVICE_NAME;
+const char* const kDevicePath = "/dev/" LINDIVERT_DEVICE_NAME;
 
 namespace {
 	std::atomic<bool> loaded_here{false};
@@ -143,7 +143,7 @@ namespace {
 			return Check::failed;
 		}
 		uint32_t  version = 0;
-		const int result  = ::ioctl(fd, SWDIVERT_IOC_VERSION, &version);
+		const int result  = ::ioctl(fd, LINDIVERT_IOC_VERSION, &version);
 		const int saved	  = errno;
 		::close(fd);
 		if (result != 0)
@@ -151,11 +151,11 @@ namespace {
 			error = std::string(kDevicePath) + " does not answer the version request: " + std::strerror(saved);
 			return Check::failed;
 		}
-		if (version != SWDIVERT_ABI_VERSION)
+		if (version != LINDIVERT_ABI_VERSION)
 		{
-			error = "the loaded swdivert module speaks ABI " + std::to_string(version) + " but this lagsw build needs ABI " +
-					std::to_string(SWDIVERT_ABI_VERSION) +
-					"; unload the module (`rmmod swdivert`) and load the one that belongs to this build, or use the matching lagsw build";
+			error = "the loaded lindivert module speaks ABI " + std::to_string(version) + " but this lagsw build needs ABI " +
+					std::to_string(LINDIVERT_ABI_VERSION) +
+					"; unload the module (`rmmod lindivert`) and load the one that belongs to this build, or use the matching lagsw build";
 			return Check::failed;
 		}
 		return Check::ok;
@@ -163,9 +163,9 @@ namespace {
 
 	std::string load_instructions()
 	{
-		return "load it with `modprobe swdivert` (installed module) or `insmod path/to/swdivert.ko` (development build: xmake build "
-			   "swdivert), or let lagsw do it: it needs root or CAP_SYS_MODULE, and loads the module embedded in the executable, "
-			   "$LAGSW_LINDIVERT_PATH, an installed module, or swdivert.ko next to the executable, in that order";
+		return "load it with `modprobe lindivert` (installed module) or `insmod path/to/lindivert.ko` (development build: xmake build "
+			   "lindivert), or let lagsw do it: it needs root or CAP_SYS_MODULE, and loads the module embedded in the executable, "
+			   "$LAGSW_LINDIVERT_PATH, an installed module, or lindivert.ko next to the executable, in that order";
 	}
 
 	std::string read_small_file(const char* path)
@@ -300,7 +300,7 @@ bool ensure_module(std::string& error)
 	switch (check_device(error))
 	{
 		case Check::ok:
-			LOG_DEBUG("swdivert module present (abi %d)", SWDIVERT_ABI_VERSION);
+			LOG_DEBUG("lindivert module present (abi %d)", LINDIVERT_ABI_VERSION);
 			return true;
 		case Check::failed:
 		case Check::denied:
@@ -313,7 +313,7 @@ bool ensure_module(std::string& error)
 	if (!root && !linux_shared::has_capability(CAP_SYS_MODULE))
 	{
 		error = std::string(kDevicePath) +
-				" does not exist: the swdivert kernel module is not loaded, and loading a module needs root or "
+				" does not exist: the lindivert kernel module is not loaded, and loading a module needs root or "
 				"CAP_SYS_MODULE (`sudo setcap cap_net_admin,cap_sys_module+ep lagsw`); " +
 				load_instructions();
 		return false;
@@ -357,7 +357,7 @@ bool ensure_module(std::string& error)
 					already = true;
 					break;
 				case LoadStatus::failed:
-					LOG_DEBUG("loading the embedded swdivert module failed: %s", load_error.c_str());
+					LOG_DEBUG("loading the embedded lindivert module failed: %s", load_error.c_str());
 					attempts += "embedded module: " + load_error + "; ";
 					break;
 			}
@@ -372,23 +372,23 @@ bool ensure_module(std::string& error)
 		int			code = 0;
 		if (const std::string modprobe = find_tool("modprobe"); !modprobe.empty())
 		{
-			if (run({modprobe, "swdivert"}, output, code) && code == 0)
+			if (run({modprobe, "lindivert"}, output, code) && code == 0)
 			{
 				loaded = true;
 				source = "an installed module";
 			}
 			else
 			{
-				LOG_DEBUG("modprobe swdivert failed (exit %d): %s", code, output.c_str());
-				attempts += "modprobe swdivert: " + (output.empty() ? std::string("failed") : output) + "; ";
+				LOG_DEBUG("modprobe lindivert failed (exit %d): %s", code, output.c_str());
+				attempts += "modprobe lindivert: " + (output.empty() ? std::string("failed") : output) + "; ";
 			}
 		}
 	}
 
-	// 4. swdivert.ko next to the executable
+	// 4. lindivert.ko next to the executable
 	if (!loaded && !explicit_path)
 	{
-		const std::string next_to_binary = executable_directory() + "/swdivert.ko";
+		const std::string next_to_binary = executable_directory() + "/lindivert.ko";
 		if (::access(next_to_binary.c_str(), R_OK) == 0)
 		{
 			loaded = load_file(next_to_binary, attempts, already);
@@ -396,20 +396,20 @@ bool ensure_module(std::string& error)
 		}
 		else
 		{
-			attempts += "no swdivert.ko next to the executable; ";
+			attempts += "no lindivert.ko next to the executable; ";
 		}
 	}
 
 	if (!loaded)
 	{
-		error = "the swdivert kernel module is not loaded and loading it failed (" + attempts + "); " + load_instructions();
+		error = "the lindivert kernel module is not loaded and loading it failed (" + attempts + "); " + load_instructions();
 		return false;
 	}
 	// A module somebody else loaded is theirs: only what this process loaded is ever unloaded
 	loaded_here = !already;
 	if (!wait_for_device())
 	{
-		error = std::string("the swdivert module was loaded but ") + kDevicePath + " did not appear (is udev running?)";
+		error = std::string("the lindivert module was loaded but ") + kDevicePath + " did not appear (is udev running?)";
 		return false;
 	}
 	// udev gives the node its group and mode a moment after the kernel created it root-only (0600): for a user who only gets in through the
@@ -426,7 +426,7 @@ bool ensure_module(std::string& error)
 			error = std::string(kDevicePath) + " is not usable after loading the module";
 		return false;
 	}
-	LOG_INFO("%s the swdivert kernel module (abi %d) from %s", already ? "found" : "loaded", SWDIVERT_ABI_VERSION, source.c_str());
+	LOG_INFO("%s the lindivert kernel module (abi %d) from %s", already ? "found" : "loaded", LINDIVERT_ABI_VERSION, source.c_str());
 	return true;
 }
 
@@ -436,10 +436,10 @@ void unload_if_loaded_here()
 	if (!loaded_here || wanted == nullptr || *wanted == '\0' || std::strcmp(wanted, "0") == 0)
 		return;
 	// O_NONBLOCK: a module that is still in use is refused at once instead of waited for
-	if (::syscall(SYS_delete_module, SWDIVERT_DEVICE_NAME, O_NONBLOCK) == 0)
-		LOG_INFO("unloaded the swdivert kernel module");
+	if (::syscall(SYS_delete_module, LINDIVERT_DEVICE_NAME, O_NONBLOCK) == 0)
+		LOG_INFO("unloaded the lindivert kernel module");
 	else
-		LOG_DEBUG("unloading the swdivert module failed: %s", std::strerror(errno));
+		LOG_DEBUG("unloading the lindivert module failed: %s", std::strerror(errno));
 }
 
 }  // namespace lindivertb

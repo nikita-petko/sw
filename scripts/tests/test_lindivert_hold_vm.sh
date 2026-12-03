@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds nothing: runs the Phase 3 tests of the swdivert module (scripts/tests/test_lindivert_hold.sh) inside a throw-away VM that boots the
+# Builds nothing: runs the Phase 3 tests of the lindivert module (scripts/tests/test_lindivert_hold.sh) inside a throw-away VM that boots the
 # host's kernel (lindivert/scripts/tests/lindivert_vm.sh), so no root is needed and the host kernel never loads the module.
-# Build first: xmake build swdivert swbench       (the mode and architecture of `xmake f` decide which build is used)
+# Build first: xmake build lindivert swbench       (the mode and architecture of `xmake f` decide which build is used)
 # usage: scripts/tests/test_lindivert_hold_vm.sh [--cpus N] [--mem MB] [--slub-debug FLAGS] [--timeout SEC] [--keep] [--klog] [test-name ...]
 #        --keep leaves the VM's initramfs and console log in /tmp/lindivertvm.* (removed otherwise)
 #        scripts/tests/test_lindivert_hold_vm.sh --slub-debug "" bench       divert-and-resume against NFQUEUE (timing: no slab debugging)
@@ -18,8 +18,8 @@ while [ $# -gt 0 ]; do
 done
 newest() { find "$root/build/linux/x86_64" -name "$1" -type f -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-; }
 # LINDIVERT_KO / SWBENCH choose the files when the newest module is not the one built for the kernel being booted (KERNEL_IMAGE)
-ko="${LINDIVERT_KO:-$(newest swdivert.ko)}"; swbench="${SWBENCH:-$(newest swbench)}"
-[ -n "$ko" ] && [ -n "$swbench" ] || { echo "build first: xmake f -a x86_64 && xmake build swdivert swbench" >&2; exit 1; }
+ko="${LINDIVERT_KO:-$(newest lindivert.ko)}"; swbench="${SWBENCH:-$(newest swbench)}"
+[ -n "$ko" ] && [ -n "$swbench" ] || { echo "build first: xmake f -a x86_64 && xmake build lindivert swbench" >&2; exit 1; }
 echo "module: $ko" >&2
 
 # Variants of the module for the tests of the in-memory loader (the embedded module is loaded that way): stripped as embedded, signed with a
@@ -43,10 +43,10 @@ PY
 variant_files+=(--file "$work/other_kernel.ko" --file "$work/truncated.ko" --file "$work/not_a_module.ko")
 sign_tool="/lib/modules/$(uname -r)/build/scripts/sign-file"
 if [ -x "$sign_tool" ] && command -v openssl > /dev/null; then
-	openssl req -new -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=swdivert test key/" -keyout "$work/key.pem" -outform DER -out "$work/cert.der" 2> /dev/null
+	openssl req -new -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=lindivert test key/" -keyout "$work/key.pem" -outform DER -out "$work/cert.der" 2> /dev/null
 	cp "$work/stripped.ko" "$work/signed.ko"
 	"$sign_tool" sha256 "$work/key.pem" "$work/cert.der" "$work/signed.ko"
 	variant_files+=(--file "$work/signed.ko")
 fi
 "$root/lindivert/scripts/tests/lindivert_vm.sh" --cpus 8 --mem 3072 --timeout 600 "${vm_args[@]}" --file "$ko" --file "$swbench" "${variant_files[@]}" \
-	-- "$root/scripts/tests/test_lindivert_hold.sh" /opt/swdivert.ko /opt/swbench "$@"
+	-- "$root/scripts/tests/test_lindivert_hold.sh" /opt/lindivert.ko /opt/swbench "$@"
