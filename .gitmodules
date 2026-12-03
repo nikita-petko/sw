@@ -1,0 +1,3 @@
+[submodule "lindivert"]
+	path = lindivert
+	url = git@github.com:nikita-petko/lindivert.git
