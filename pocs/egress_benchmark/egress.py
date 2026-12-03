@@ -178,7 +178,7 @@ def is_elevated():
 
 
 def diverter_command(filter_text, delay_ms, seconds, layer):
-    """The diverter that matches this OS: wdbench hold (WinDivert) or `swbench backend` (the real kmod/NFQUEUE backend)."""
+    """The diverter that matches this OS: wdbench hold (WinDivert) or `swbench backend` (the real lindivert/NFQUEUE backend)."""
     if IS_WINDOWS:
         exe = find_binary("wdbench")
         if not exe:

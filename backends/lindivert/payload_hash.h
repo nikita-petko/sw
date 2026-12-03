@@ -1,10 +1,10 @@
-#ifndef KMOD_PAYLOAD_HASH_H_
-#define KMOD_PAYLOAD_HASH_H_
+#ifndef LINDIVERT_PAYLOAD_HASH_H_
+#define LINDIVERT_PAYLOAD_HASH_H_
 
 #include <cstdint>
 #include <cstring>
 
-namespace kmodb {
+namespace lindivertb {
 
 /// Fingerprint of a packet's bytes. recv() takes it before the engine sees the packet and send() takes it again, so an unchanged packet is
 /// resumed as it is (the kernel keeps its offload and checksum state) and only a changed one is sent back as new bytes. It detects
@@ -57,6 +57,6 @@ inline uint64_t hash_payload(const uint8_t* data, uint32_t length)
 	return result;
 }
 
-}  // namespace kmodb
+}  // namespace lindivertb
 
 #endif

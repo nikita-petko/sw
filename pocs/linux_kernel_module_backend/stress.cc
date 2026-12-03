@@ -1,4 +1,4 @@
-// Phase 8 stress tools for the swdivert module (pocs/kmod_hardening.md, steps 10-16). Run in a network namespace with the module loaded:
+// Phase 8 stress tools for the swdivert module (pocs/lindivert_hardening.md, steps 10-16). Run in a network namespace with the module loaded:
 //   swbench stress teardown [--seconds S] [--seed N]       races on one handle: STOP/START, VERDICT, SET_PROGRAM/SET_FILTER, INJECT,
 //                                                          mmap/munmap, poll and STATS from separate threads while packets flow, then
 //                                                          STOP/close under them, many rounds
@@ -132,7 +132,7 @@ long slab_active(const char* name)
 	return value;
 }
 
-// With SWB_FAIL=1 the calling thread asks the kernel to fail the allocations it flagged (failslab, see t_faultinj in test_kmod_hold.sh). Done per thread, in
+// With SWB_FAIL=1 the calling thread asks the kernel to fail the allocations it flagged (failslab, see t_faultinj in test_lindivert_hold.sh). Done per thread, in
 // the threads that only call the module, so that this program's own page faults and exec are not what fails.
 void fail_this_thread()
 {
@@ -413,15 +413,15 @@ unsigned random_layers(Rng& rng)
 	}
 }
 
-std::vector<kmodf::Program> make_programs()
+std::vector<lindivertf::Program> make_programs()
 {
-	std::vector<kmodf::Program> out;
+	std::vector<lindivertf::Program> out;
 	for (const char* text : {"udp.DstPort == 9000", "udp", "ip.DstAddr == 127.0.0.1 and udp.DstPort == 9000", "udp and not udp.DstPort == 1"})
 	{
-		kmodf::Program p;
+		lindivertf::Program p;
 		std::string	   error;
 		uint32_t	   position = 0;
-		if (kmodf::compile_program(text, p, error, position) && kmodf::verify_program(p).empty())
+		if (lindivertf::compile_program(text, p, error, position) && lindivertf::verify_program(p).empty())
 			out.push_back(std::move(p));
 	}
 	return out;
@@ -477,7 +477,7 @@ int run_teardown(const Opts& opts)
 		std::fprintf(stderr, "stress: cannot set up the sockets\n");
 		return 1;
 	}
-	const std::vector<kmodf::Program> programs = make_programs();
+	const std::vector<lindivertf::Program> programs = make_programs();
 	const unsigned					  lo	   = if_nametoindex("lo");
 	const unsigned					  page	   = static_cast<unsigned>(sysconf(_SC_PAGESIZE));
 	Counters						  calls;
@@ -571,7 +571,7 @@ int run_teardown(const Opts& opts)
 			while (!done)
 			{
 				if (!programs.empty() && r.below(2))
-					note(kmodf::install_program(fd, programs[r.below(static_cast<uint32_t>(programs.size()))]));
+					note(lindivertf::install_program(fd, programs[r.below(static_cast<uint32_t>(programs.size()))]));
 				else
 				{
 					swdiv_tuple t = {};
@@ -678,7 +678,7 @@ int run_chains(const Opts& opts)
 		return 1;
 	}
 	Rng							rng(static_cast<uint64_t>(seed));
-	const std::vector<kmodf::Program> programs = make_programs();
+	const std::vector<lindivertf::Program> programs = make_programs();
 	std::vector<Handle>			hs(count);
 	std::vector<bool>			started(count, false);
 	static const int			priorities[] = {0, 0, 50, 50, -50, 100, 0};
@@ -729,7 +729,7 @@ int run_chains(const Opts& opts)
 				case 2: case 3: reopen(i); break;
 				default:
 					if (!programs.empty())
-						kmodf::install_program(hs[i].fd, programs[rng.below(static_cast<uint32_t>(programs.size()))]);
+						lindivertf::install_program(hs[i].fd, programs[rng.below(static_cast<uint32_t>(programs.size()))]);
 					break;
 			}
 		}
@@ -1031,7 +1031,7 @@ int run_cycle(const Opts& opts)
 		std::fprintf(stderr, "stress cycle: cannot open a handle: %s\n", std::strerror(errno));
 		return 1;
 	}
-	const std::vector<kmodf::Program> programs = make_programs();
+	const std::vector<lindivertf::Program> programs = make_programs();
 	if (!start_handle(h))
 		return 1;
 	std::printf("ready\n");
@@ -1042,7 +1042,7 @@ int run_cycle(const Opts& opts)
 	{
 		serve(h, rng, 0);
 		if (opts.yes("--swap") && !programs.empty())
-			kmodf::install_program(h.fd, programs[rng.below(static_cast<uint32_t>(programs.size()))]);
+			lindivertf::install_program(h.fd, programs[rng.below(static_cast<uint32_t>(programs.size()))]);
 		usleep(200);
 	}
 	close_handle(h);

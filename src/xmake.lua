@@ -60,9 +60,9 @@ target("lagsw")
         -- Link iphlpapi for the per-interface error and drop counters of the net monitor
         add_links("iphlpapi")
     elseif is_plat("linux") then
-        add_rules(get_config("linux_backend") == "kmod" and "backend.kmod" or "backend.nfqueue")
+        add_rules(get_config("linux_backend") == "lindivert" and "backend.lindivert" or "backend.nfqueue")
         -- The lindivert backend embeds the kernel module in the executable, so the module is built first (backends/lindivert/xmake.lua)
-        if get_config("linux_backend") == "kmod" and get_config("linux_kmod_embed") ~= false then
+        if get_config("linux_backend") == "lindivert" and get_config("linux_lindivert_embed") ~= false then
             add_deps("swdivert")
         end
     else
@@ -77,8 +77,8 @@ target("lagsw")
         local targetos = target:plat() == "mingw" and "windows" or target:plat()
         local name = format("%s-v%s-%s-%s-%s", target:name(), target:version(), targetos, target:arch(), get_config("mode"))
         local outdir = path.absolute(option.get("outputdir") or "dist")
-        if target:is_plat("linux") and get_config("linux_backend") == "kmod" then
-            name = name .. "-kmod"
+        if target:is_plat("linux") and get_config("linux_backend") == "lindivert" then
+            name = name .. "-lindivert"
         end
         local pkgdir = path.join(outdir, name)
         os.tryrm(pkgdir)

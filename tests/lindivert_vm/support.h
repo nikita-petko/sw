@@ -1,8 +1,8 @@
 // Helpers shared by the unit tests and the fuzz harness of the swdivert filter VM: a packet builder, random packet and filter generators
 // and a reference evaluator that reads a filter's syntax tree directly (no clauses, no sets, no instructions) so that it can be compared
 // with the compiled program.
-#ifndef TESTS_KMOD_VM_SUPPORT_H_
-#define TESTS_KMOD_VM_SUPPORT_H_
+#ifndef TESTS_LINDIVERT_VM_SUPPORT_H_
+#define TESTS_LINDIVERT_VM_SUPPORT_H_
 
 #include <algorithm>
 #include <cstdint>
@@ -113,9 +113,9 @@ inline swdiv_vm_ctx context(const Bytes& packet, const Meta& meta)
 	return ctx;
 }
 
-inline bool run(const kmodf::Program& program, const Bytes& packet, const Meta& meta = {})
+inline bool run(const lindivertf::Program& program, const Bytes& packet, const Meta& meta = {})
 {
-	const std::vector<swdiv_vm_set> sets = kmodf::vm_sets(program);
+	const std::vector<swdiv_vm_set> sets = lindivertf::vm_sets(program);
 	const swdiv_vm_ctx				ctx	 = context(packet, meta);
 	return swdiv_vm_run(program.insns.data(),
 						static_cast<uint32_t>(program.insns.size()),

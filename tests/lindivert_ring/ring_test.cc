@@ -170,5 +170,5 @@ int main(int argc, char** argv)
 		{"a_reader_attached_late_starts_from_the_consumer_index", test_a_reader_attached_late_starts_from_the_consumer_index},
 		{"a_concurrent_producer_never_shows_a_torn_or_reordered_packet", test_a_concurrent_producer_never_shows_a_torn_or_reordered_packet},
 	};
-	return test::run_tests("kmod_ring", cases, argc, argv);
+	return test::run_tests("lindivert_ring", cases, argc, argv);
 }

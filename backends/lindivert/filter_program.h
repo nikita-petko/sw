@@ -1,5 +1,5 @@
-#ifndef KMOD_FILTER_PROGRAM_H_
-#define KMOD_FILTER_PROGRAM_H_
+#ifndef LINDIVERT_FILTER_PROGRAM_H_
+#define LINDIVERT_FILTER_PROGRAM_H_
 
 #include <cstdint>
 #include <string>
@@ -14,7 +14,7 @@
 /// exactly the same filters and read them the same way; this file only turns each DNF clause (a `linux_shared::CompiledRule` of typed
 /// matches) into a run of tests that ends in ACCEPT. A test that fails jumps to the next clause. Address lists become sorted sets (one
 /// search, not one test per address); identical sets of different clauses are shared.
-namespace kmodf {
+namespace lindivertf {
 
 struct SetData
 {
@@ -51,6 +51,6 @@ std::vector<swdiv_vm_set> vm_sets(const Program& program);
 /// Installs `program` on an open /dev/swdivert handle (SWDIVERT_IOC_SET_PROGRAM). Returns the ioctl's result; errno is set on failure.
 int install_program(int fd, const Program& program);
 
-}  // namespace kmodf
+}  // namespace lindivertf
 
 #endif

@@ -1,5 +1,5 @@
-#ifndef KMOD_MODULE_IMAGE_H_
-#define KMOD_MODULE_IMAGE_H_
+#ifndef LINDIVERT_MODULE_IMAGE_H_
+#define LINDIVERT_MODULE_IMAGE_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace kmodb {
+namespace lindivertb {
 
 /// A kernel module as bytes: what is embedded in the executable, or read from a file.
 struct ModuleImage
@@ -68,6 +68,6 @@ inline const ModuleImage* select_image(const std::vector<ModuleImage>& images, c
 	return nullptr;
 }
 
-}  // namespace kmodb
+}  // namespace lindivertb
 
 #endif

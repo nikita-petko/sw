@@ -332,21 +332,21 @@ int run_sink(const Args& args)
 // Compiles a filter string with the user-space compiler (the NFQUEUE backend's parser and DNF conversion) and installs the program.
 bool install_filter(int fd, const std::string& text)
 {
-	kmodf::Program program;
+	lindivertf::Program program;
 	std::string	   error;
 	uint32_t	   position = 0;
-	if (!kmodf::compile_program(text, program, error, position))
+	if (!lindivertf::compile_program(text, program, error, position))
 	{
 		std::fprintf(stderr, "swbench: filter '%s': %s (at %u)\n", text.c_str(), error.c_str(), position);
 		return false;
 	}
-	const std::string verdict = kmodf::verify_program(program);
+	const std::string verdict = lindivertf::verify_program(program);
 	if (!verdict.empty())
 	{
 		std::fprintf(stderr, "swbench: filter '%s': %s\n", text.c_str(), verdict.c_str());
 		return false;
 	}
-	if (kmodf::install_program(fd, program) < 0)
+	if (lindivertf::install_program(fd, program) < 0)
 	{
 		std::fprintf(stderr, "swbench: filter '%s': SWDIVERT_IOC_SET_PROGRAM: %s\n", text.c_str(), std::strerror(errno));
 		return false;
@@ -417,12 +417,12 @@ int run_vmcheck(const Args& args)
 	for (long f = 0; f < filters; ++f)
 	{
 		const std::string text = vmtest::random_filter(rng, 1 + rng.below(3));
-		kmodf::Program	  program;
+		lindivertf::Program	  program;
 		std::string		  error;
 		uint32_t		  position = 0;
-		if (!kmodf::compile_program(text, program, error, position))
+		if (!lindivertf::compile_program(text, program, error, position))
 			continue;
-		if (kmodf::install_program(under_test, program) < 0)
+		if (lindivertf::install_program(under_test, program) < 0)
 		{
 			std::fprintf(stderr,
 						 "vmcheck: the kernel refused a program the user-space verifier accepted: '%s': %s\n",

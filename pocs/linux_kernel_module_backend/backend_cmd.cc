@@ -1,5 +1,5 @@
 // `swbench backend ...`: runs the real lagsw backend (backends/lindivert) the way the engine does: open a channel with a WinDivert-style filter,
-// receive packets, hold them for a while, optionally rewrite or drop them, and send them back. Used by scripts/tests/test_kmod_hold.sh.
+// receive packets, hold them for a while, optionally rewrite or drop them, and send them back. Used by scripts/tests/test_lindivert_hold.sh.
 //
 //   swbench backend --filter F [--forward yes] [--include-forward yes] [--sniff yes] [--priority N] [--delay-ms D]
 //                   [--batch yes] [--discard-every K] [--modify dport --to-port P] [--inline yes] [--seconds S]
@@ -262,7 +262,7 @@ int run_backend(const std::vector<std::string>& arguments)
 	getrusage(RUSAGE_SELF, &usage);
 	const double cpu_ms = static_cast<double>(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000.0 +
 						  static_cast<double>(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000.0;
-	// captured, dropped and cpu_ms are what the bench table of test_kmod_hold.sh reads from every reader
+	// captured, dropped and cpu_ms are what the bench table of test_lindivert_hold.sh reads from every reader
 	std::printf(
 		"captured=%llu dropped=0 cpu_ms=%.1f backend_seen=%llu backend_outbound=%llu backend_inbound=%llu backend_sent=%llu "
 		"backend_discarded=%llu backend_errors=%llu backend_bytes=%llu backend_modified=%llu "
@@ -303,14 +303,14 @@ int run_backend_image(const std::vector<std::string>& arguments)
 	std::fclose(file);
 
 	std::string error;
-	const auto	status = kmodb::load_module_image(bytes.data(), bytes.size(), error);
-	const char* name = status == kmodb::LoadStatus::loaded ? "loaded" : status == kmodb::LoadStatus::already_loaded ? "already" : "failed";
+	const auto	status = lindivertb::load_module_image(bytes.data(), bytes.size(), error);
+	const char* name = status == lindivertb::LoadStatus::loaded ? "loaded" : status == lindivertb::LoadStatus::already_loaded ? "already" : "failed";
 	std::printf("image_status=%s image_release=%s kernel_release=%s image_error=%s\n",
 				name,
-				kmodb::image_release(bytes.data(), bytes.size()).c_str(),
-				kmodb::kernel_release().c_str(),
+				lindivertb::image_release(bytes.data(), bytes.size()).c_str(),
+				lindivertb::kernel_release().c_str(),
 				error.empty() ? "-" : error.c_str());
-	return status == kmodb::LoadStatus::failed ? 1 : 0;
+	return status == lindivertb::LoadStatus::failed ? 1 : 0;
 }
 
 int run_backend_load(const std::vector<std::string>& arguments)

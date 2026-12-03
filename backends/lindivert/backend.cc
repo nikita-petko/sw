@@ -27,7 +27,7 @@
 
 #include "../linux_shared/privileges.h"
 
-LOG_DEFAULT_GROUP(logging::group::kmod)
+LOG_DEFAULT_GROUP(logging::group::lindivert)
 
 namespace backend {
 namespace {
@@ -50,7 +50,7 @@ namespace {
 	};
 	static_assert(sizeof(NativeMeta) <= sizeof(PacketMeta::native), "PacketMeta::native is too small");
 
-	using kmodb::hash_payload;
+	using lindivertb::hash_payload;
 
 	std::string describe_layers(uint32_t layers)
 	{
@@ -69,23 +69,23 @@ namespace {
 		return text.empty() ? "no hook" : text + (text.find('+') == std::string::npos ? " hook" : " hooks");
 	}
 
-	class KmodChannel;
+	class LindivertChannel;
 	std::mutex				  channels_mutex;
-	std::vector<KmodChannel*> channels;
+	std::vector<LindivertChannel*> channels;
 
-	class KmodChannel final : public PacketChannel
+	class LindivertChannel final : public PacketChannel
 	{
 	public:
-		explicit KmodChannel(bool sniff) : sniff_(sniff) {}
+		explicit LindivertChannel(bool sniff) : sniff_(sniff) {}
 
-		~KmodChannel() override { close(); }
+		~LindivertChannel() override { close(); }
 
-		bool start(const OpenOptions& options, const kmodf::Program& program, std::string& error)
+		bool start(const OpenOptions& options, const lindivertf::Program& program, std::string& error)
 		{
-			fd_ = ::open(kmodb::kDevicePath, O_RDWR | O_CLOEXEC);
+			fd_ = ::open(lindivertb::kDevicePath, O_RDWR | O_CLOEXEC);
 			if (fd_ < 0)
 			{
-				error = std::string("cannot open ") + kmodb::kDevicePath + ": " + std::strerror(errno);
+				error = std::string("cannot open ") + lindivertb::kDevicePath + ": " + std::strerror(errno);
 				return false;
 			}
 			event_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
@@ -128,7 +128,7 @@ namespace {
 			swdiv_ring_view_init(&view_, data_, open_args.hdr_bytes, static_cast<swdiv_cons*>(cons_));
 
 			// The program is in place before the handle is started, so no packet is ever offered to a half-set-up filter
-			if (kmodf::install_program(fd_, program) < 0)
+			if (lindivertf::install_program(fd_, program) < 0)
 			{
 				error = std::string("the module refused the filter program: ") + std::strerror(errno);
 				return false;
@@ -164,7 +164,7 @@ namespace {
 					if ((slot->flags & SWDIV_SLOT_F_TRUNCATED) != 0 || caplen != slot->len || caplen < kMinIpv4 || (data[0] >> 4) != 4 ||
 						caplen > capacity)
 					{
-						LOG_DEBUG_GROUP(logging::group::kmod_packet,
+						LOG_DEBUG_GROUP(logging::group::lindivert_packet,
 										"packet %llu (%u bytes, captured %u) not handed to the engine: letting it through unchanged",
 										static_cast<unsigned long long>(id),
 										slot->len,
@@ -406,13 +406,13 @@ namespace {
 
 	void unload_at_exit()
 	{
-		kmodb::unload_if_loaded_here();
+		lindivertb::unload_if_loaded_here();
 	}
 }  // namespace
 
 const char* name()
 {
-	return "kmod";
+	return "lindivert";
 }
 
 bool initialize()
@@ -425,7 +425,7 @@ bool check_privileges(std::string& error)
 {
 	if (!linux_shared::check_privileges(error))
 		return false;
-	if (!kmodb::ensure_module(error))
+	if (!lindivertb::ensure_module(error))
 		return false;
 	static std::once_flag registered;
 	std::call_once(registered, [] { std::atexit(unload_at_exit); });
@@ -434,21 +434,21 @@ bool check_privileges(std::string& error)
 
 std::unique_ptr<PacketChannel> open(const OpenOptions& options, std::string& error)
 {
-	kmodf::Program program;
+	lindivertf::Program program;
 	uint32_t	   position = 0;
-	if (!kmodf::compile_program(options.filter, program, error, position, options.forward, options.include_forward))
+	if (!lindivertf::compile_program(options.filter, program, error, position, options.forward, options.include_forward))
 	{
 		error += " (at position " + std::to_string(position) + ")";
-		LOG_ERROR_GROUP(logging::group::kmod_filter, "could not compile filter '%s': %s", options.filter.c_str(), error.c_str());
+		LOG_ERROR_GROUP(logging::group::lindivert_filter, "could not compile filter '%s': %s", options.filter.c_str(), error.c_str());
 		return nullptr;
 	}
-	if (const std::string refusal = kmodf::verify_program(program); !refusal.empty())
+	if (const std::string refusal = lindivertf::verify_program(program); !refusal.empty())
 	{
 		error = refusal;
-		LOG_ERROR_GROUP(logging::group::kmod_filter, "filter '%s' cannot be used: %s", options.filter.c_str(), error.c_str());
+		LOG_ERROR_GROUP(logging::group::lindivert_filter, "filter '%s' cannot be used: %s", options.filter.c_str(), error.c_str());
 		return nullptr;
 	}
-	LOG_DEBUG_GROUP(logging::group::kmod_filter,
+	LOG_DEBUG_GROUP(logging::group::lindivert_filter,
 					"compiled filter '%s' (forward = %d, include_forward = %d) into %zu instruction(s), %zu set(s), %s",
 					options.filter.c_str(),
 					options.forward ? 1 : 0,
@@ -456,7 +456,7 @@ std::unique_ptr<PacketChannel> open(const OpenOptions& options, std::string& err
 					program.insns.size(),
 					program.sets.size(),
 					describe_layers(program.layers).c_str());
-	auto channel = std::make_unique<KmodChannel>(options.sniff);
+	auto channel = std::make_unique<LindivertChannel>(options.sniff);
 	if (!channel->start(options, program, error))
 	{
 		LOG_ERROR("swdivert: could not open a channel for filter '%s': %s", options.filter.c_str(), error.c_str());
@@ -482,10 +482,10 @@ std::unique_ptr<ShapeStage> open_shape_stage(const ShapeSpec&, std::string& reas
 
 bool validate_filter(const std::string& filter, bool forward, std::string& error, uint32_t& position)
 {
-	kmodf::Program program;
-	if (!kmodf::compile_program(filter, program, error, position, forward, false))
+	lindivertf::Program program;
+	if (!lindivertf::compile_program(filter, program, error, position, forward, false))
 		return false;
-	const std::string refusal = kmodf::verify_program(program);
+	const std::string refusal = lindivertf::verify_program(program);
 	if (!refusal.empty())
 	{
 		error	 = refusal;
@@ -506,7 +506,7 @@ std::string monitor_status(uint64_t /*interval_ms*/, uint32_t backlog_threshold)
 	uint64_t handles = 0, held_now = 0, lost = 0, expired = 0, passed = 0, late = 0;
 	{
 		std::lock_guard<std::mutex> lock(channels_mutex);
-		for (const KmodChannel* channel : channels)
+		for (const LindivertChannel* channel : channels)
 		{
 			swdiv_stats stats = {};
 			if (!channel->read_stats(stats))
@@ -525,24 +525,24 @@ std::string monitor_status(uint64_t /*interval_ms*/, uint32_t backlog_threshold)
 	const bool					expiring = expired > previous_expired;
 	const bool					backlog	 = held_now >= backlog_threshold;
 	if (losing)
-		LOG_WARN_GROUP(logging::group::kmod_monitor,
+		LOG_WARN_GROUP(logging::group::lindivert_monitor,
 					   "the swdivert module let %llu packets through unheld (ring or hold limit full)",
 					   static_cast<unsigned long long>(lost - previous_lost));
 	if (expiring)
-		LOG_WARN_GROUP(logging::group::kmod_monitor,
+		LOG_WARN_GROUP(logging::group::lindivert_monitor,
 					   "the swdivert module released %llu held packets on its own (no verdict in time)",
 					   static_cast<unsigned long long>(expired - previous_expired));
 	if (backlog && !previous_backlog)
-		LOG_WARN_GROUP(logging::group::kmod_monitor,
+		LOG_WARN_GROUP(logging::group::lindivert_monitor,
 					   "%llu packets are held in the swdivert module (threshold %u)",
 					   static_cast<unsigned long long>(held_now),
 					   backlog_threshold);
 	else if (!backlog && previous_backlog)
-		LOG_INFO_GROUP(logging::group::kmod_monitor, "the swdivert backlog cleared (%llu held)", static_cast<unsigned long long>(held_now));
+		LOG_INFO_GROUP(logging::group::lindivert_monitor, "the swdivert backlog cleared (%llu held)", static_cast<unsigned long long>(held_now));
 	previous_lost	 = lost;
 	previous_expired = expired;
 	previous_backlog = backlog;
-	std::string line = "kmod: " + std::to_string(handles) + " handle(s) held " + std::to_string(held_now) + " unheld " +
+	std::string line = "lindivert: " + std::to_string(handles) + " handle(s) held " + std::to_string(held_now) + " unheld " +
 					   std::to_string(lost) + " expired " + std::to_string(expired) + " passed " + std::to_string(passed) + " late " +
 					   std::to_string(late);
 	return losing || expiring || backlog ? line + " [!]" : line;

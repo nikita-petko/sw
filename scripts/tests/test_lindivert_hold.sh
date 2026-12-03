@@ -4,7 +4,7 @@
 # namespaces (the script re-runs itself in a new network namespace, so the host's networking is not touched), loads the module,
 # runs the scenarios and unloads it again.
 #
-# usage: scripts/tests/test_kmod_hold.sh SWDIVERT.KO SWBENCH [test-name ...]       (as root; test_kmod_hold_vm.sh runs it in a VM)
+# usage: scripts/tests/test_lindivert_hold.sh SWDIVERT.KO SWBENCH [test-name ...]       (as root; test_lindivert_hold_vm.sh runs it in a VM)
 # Env:   SWT_NFQ=0 skips the NFQUEUE comparison.
 set -u
 
@@ -748,20 +748,20 @@ t_backend_api() {
 }
 
 # check_privileges() loads the module when the device is missing: by modprobe when the module is installed, else by insmod of the .ko
-# named in LAGSW_KMOD_PATH; it unloads it again on exit when asked to, and only when it loaded it.
+# named in LAGSW_LINDIVERT_PATH; it unloads it again on exit when asked to, and only when it loaded it.
 t_backend_load() {
 	local release extra
 	release="$(uname -r)"
 	rmmod swdivert 2> /dev/null
 	check "the module is not loaded (precondition)" test ! -e /dev/swdivert
 
-	LAGSW_KMOD_PATH="$ko" LAGSW_KMOD_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
+	LAGSW_LINDIVERT_PATH="$ko" LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
 	check "insmod path: check_privileges loaded the module and a channel opened ($(cat "$tmp/load.out") $(head -c 120 "$tmp/load.err"))" eq "$?/$(kv "$tmp/load.out" backend_opened)" "0/1"
 	check "unload on exit: the module this process loaded is gone again" test -z "$(lsmod | awk '$1 == "swdivert"')"
 
-	LAGSW_KMOD_PATH="$ko" "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
+	LAGSW_LINDIVERT_PATH="$ko" "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
 	check "without the unload request the module stays loaded" test -n "$(lsmod | awk '$1 == "swdivert"')"
-	LAGSW_KMOD_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
+	LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
 	check "a module somebody else loaded is never unloaded, even when asked to" test -n "$(lsmod | awk '$1 == "swdivert"')"
 	rmmod swdivert 2> /dev/null
 
@@ -774,14 +774,14 @@ t_backend_load() {
 	rm -f "$extra/swdivert.ko"; depmod "$release" 2> /dev/null
 
 	# An explicit path is used alone: swdivert.ko sits next to swbench here, and must not be loaded instead of the one asked for
-	LAGSW_KMOD_PATH=/nonexistent/swdivert.ko "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
+	LAGSW_LINDIVERT_PATH=/nonexistent/swdivert.ko "$swbench" backend-load > "$tmp/load.out" 2> "$tmp/load.err"
 	local rc=$?
 	check "a module that cannot be loaded is a startup error (exit $rc) that says what to run" eq "$rc" 3
 	check "... and the message names modprobe and insmod ($(kv "$tmp/load.out" backend_privileges): $(grep -o 'backend_error=.*' "$tmp/load.out" | head -c 160))" grep -q 'modprobe swdivert.*insmod' "$tmp/load.out"
 	insmod "$ko" 2> "$tmp/load.err" || bad "could not load the module again: $(cat "$tmp/load.err")"
 }
 
-# The loader the embedded module goes through (init_module(2) from memory), on variants of the module that test_kmod_hold_vm.sh prepares next
+# The loader the embedded module goes through (init_module(2) from memory), on variants of the module that test_lindivert_hold_vm.sh prepares next
 # to swbench: as the build embeds it (stripped), signed with a key this kernel has never heard of, built for another kernel release, cut
 # short, and not a module at all. Nothing but the first two may load, and a refusal must leave no module behind.
 t_backend_image() {
@@ -840,7 +840,7 @@ t_backend_caps() {
 
 	( for _ in $(seq 1 600); do [ -c /dev/swdivert ] && break; sleep 0.01; done; sleep 0.4; chgrp 1500 /dev/swdivert; chmod 0660 /dev/swdivert ) &
 	local udev_pid=$!
-	"${user_in_group[@]}" "${caps[@]}" env LAGSW_KMOD_PATH="$ko" LAGSW_KMOD_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
+	"${user_in_group[@]}" "${caps[@]}" env LAGSW_LINDIVERT_PATH="$ko" LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1 "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
 	rc=$?
 	wait "$udev_pid" 2> /dev/null
 	check "a member of the device's group with CAP_NET_ADMIN and CAP_SYS_MODULE, not root, loads the module and opens a channel although the node only gets its group 0.4 s after it appears (exit $rc: $(cat "$tmp/caps.out") $(head -c 120 "$tmp/caps.err"))" eq "$rc/$(kv "$tmp/caps.out" backend_opened)" "0/1"
@@ -850,23 +850,23 @@ t_backend_caps() {
 	( for _ in $(seq 1 600); do [ -c /dev/swdivert ] && break; sleep 0.01; done; sleep 0.4; chgrp 1500 /dev/swdivert; chmod 0660 /dev/swdivert ) &
 	udev_pid=$!
 	started=$(date +%s.%N)
-	"${user_outside[@]}" "${caps[@]}" env LAGSW_KMOD_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
+	"${user_outside[@]}" "${caps[@]}" env LAGSW_LINDIVERT_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
 	rc=$?
 	elapsed="$(awk -v a="$started" -v b="$(date +%s.%N)" 'BEGIN{printf "%.1f", b - a}')"
 	wait "$udev_pid" 2> /dev/null
 	check "a user outside the group is refused (exit $rc after $elapsed s)" eq "$rc" 3
-	check "... with the udev rule and the script that installs it named ($(grep -o 'backend_error=.*' "$tmp/caps.out" | head -c 150))" grep -q 'udev rule.*setup_kmod_access.sh' "$tmp/caps.out"
+	check "... with the udev rule and the script that installs it named ($(grep -o 'backend_error=.*' "$tmp/caps.out" | head -c 150))" grep -q 'udev rule.*setup_lindivert_access.sh' "$tmp/caps.out"
 	check "... after waiting for udev, but not for ever ($elapsed s)" test "${elapsed%.*}" -ge 1 -a "${elapsed%.*}" -le 6
 	rmmod swdivert 2> /dev/null
 
-	"${user_in_group[@]}" --inh-caps=+net_admin --ambient-caps=+net_admin env LAGSW_KMOD_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
+	"${user_in_group[@]}" --inh-caps=+net_admin --ambient-caps=+net_admin env LAGSW_LINDIVERT_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
 	rc=$?
 	check "a user without CAP_SYS_MODULE is told what is missing and nothing is loaded (exit $rc)" eq "$rc" 3
 	check "... the message names the capability and how to grant it ($(grep -o 'backend_error=.*' "$tmp/caps.out" | head -c 170))" grep -q 'CAP_SYS_MODULE.*setcap' "$tmp/caps.out"
 	check "... and the module is still not loaded" test -z "$(lsmod | awk '$1 == "swdivert"')"
 
 	# Root whose bounding set lacks the capability (a container, a hardened service): the kernel's refusal is explained
-	setpriv --bounding-set=-sys_module env LAGSW_KMOD_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
+	setpriv --bounding-set=-sys_module env LAGSW_LINDIVERT_PATH="$ko" "$swbench" backend-load > "$tmp/caps.out" 2> "$tmp/caps.err"
 	rc=$?
 	check "root without CAP_SYS_MODULE in its bounding set: refused with the reason (exit $rc: $(grep -o 'backend_error=.*' "$tmp/caps.out" | head -c 200))" eq "$rc" 3
 	check "... which names the missing capability" grep -q 'CAP_SYS_MODULE' "$tmp/caps.out"
@@ -1137,7 +1137,7 @@ t_race() {
 }
 
 # Divert-and-resume compared with NFQUEUE doing the same job (every matching packet is held, then released at once). Not part of the
-# default run: `test_kmod_hold.sh KO SWBENCH bench`. Env: BENCH_PPS="20000 100000" BENCH_SECS=3 BENCH_SIZE=200.
+# default run: `test_lindivert_hold.sh KO SWBENCH bench`. Env: BENCH_PPS="20000 100000" BENCH_SECS=3 BENCH_SIZE=200.
 bench_row() { # bench_row LABEL PPS ; the sink and reader are running, the rig is up
 	local label="$1" pps="$2" sent recv captured cpu
 	# A row without a reader must not pick up the numbers of the previous row's reader
@@ -1157,7 +1157,7 @@ bench_row() { # bench_row LABEL PPS ; the sink and reader are running, the rig i
 	unset PID_reader
 }
 
-# ---- Phase 8: stress, limits, fault injection (pocs/kmod_hardening.md steps 10-16). Not in the default run: name them, or pass "stress" ----
+# ---- Phase 8: stress, limits, fault injection (pocs/lindivert_hardening.md steps 10-16). Not in the default run: name them, or pass "stress" ----
 # Env: STRESS_SECONDS (default 20) STRESS_SEED STRESS_CHURN (iterations, 100) STRESS_RELOADS (cycles, 100)
 refs_zero() {
 	local i
@@ -1469,7 +1469,7 @@ done
 echo "== module"
 for i in $(seq 1 40); do refs="$(module_refs)"; [ "$refs" = 0 ] && break; sleep 0.05; done
 check "no reference to the module is left" eq "$refs" 0
-# Step 8: objects nothing points to any more, with the module in their allocation stack. Needs kmemleak and debugfs (see kmod_vm.sh);
+# Step 8: objects nothing points to any more, with the module in their allocation stack. Needs kmemleak and debugfs (see lindivert_vm.sh);
 # a held entry or a handle that leaked is unreferenced once its owner is gone, and the leak shows here while the module is still loaded.
 if [ -w /sys/kernel/debug/kmemleak ]; then
 	sleep 6; echo scan > /sys/kernel/debug/kmemleak; sleep 1; echo scan > /sys/kernel/debug/kmemleak

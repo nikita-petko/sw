@@ -7,7 +7,7 @@
 
 #include "../linux_shared/filter_compiler.h"
 
-namespace kmodf {
+namespace lindivertf {
 namespace {
 	swdiv_insn test(uint16_t op, uint16_t src, uint32_t a, uint32_t b = 0)
 	{
@@ -206,4 +206,4 @@ std::string verify_program(const Program& program)
 	return "";
 }
 
-}  // namespace kmodf
+}  // namespace lindivertf

@@ -8,7 +8,7 @@ the production-facing shape of a passive capture tier; there is not yet an AF_PA
 routing integration.
 
 AF_PACKET is intended to run **alongside**, not instead of, the other Linux backends. It receives copies for work that
-only needs observation. NFQUEUE, the tc eBPF tier and swdivert/kmod continue to handle work that needs to control an
+only needs observation. NFQUEUE, the tc eBPF tier and swdivert/lindivert continue to handle work that needs to control an
 original packet or inject/reinject packets.
 
 ## 1. Summary

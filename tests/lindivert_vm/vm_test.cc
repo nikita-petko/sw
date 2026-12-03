@@ -30,19 +30,19 @@ swdiv_insn ACCEPT()
 	return I(SWDIV_OP_ACCEPT);
 }
 
-kmodf::Program program(std::vector<swdiv_insn> insns, std::vector<kmodf::SetData> sets = {})
+lindivertf::Program program(std::vector<swdiv_insn> insns, std::vector<lindivertf::SetData> sets = {})
 {
-	kmodf::Program p;
+	lindivertf::Program p;
 	p.insns = std::move(insns);
 	p.sets	= std::move(sets);
 	return p;
 }
 
-bool compiles(const std::string& filter, kmodf::Program& out)
+bool compiles(const std::string& filter, lindivertf::Program& out)
 {
 	std::string error;
 	uint32_t	position = 0;
-	return kmodf::compile_program(filter, out, error, position);
+	return lindivertf::compile_program(filter, out, error, position);
 }
 
 Bytes udp(uint32_t sport, uint32_t dport, size_t payload = 20)
@@ -97,7 +97,7 @@ void test_a_program_with_no_instructions_matches_nothing_and_accept_matches_ever
 void test_clauses_fall_through_to_the_next()
 {
 	// (udp.DstPort == 53) or (udp.DstPort == 9000 and udp.SrcPort == 1000)
-	const kmodf::Program p = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 53, 0, 2),
+	const lindivertf::Program p = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 53, 0, 2),
 									  ACCEPT(),
 									  I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 9000, 0, 5),
 									  I(SWDIV_OP_EQ, SWDIV_SRC_UDP_SPORT, 1000, 0, 5),
@@ -110,7 +110,7 @@ void test_clauses_fall_through_to_the_next()
 
 void test_fields_of_another_protocol_are_absent_even_for_not_equal()
 {
-	const kmodf::Program ne = program({I(SWDIV_OP_NE, SWDIV_SRC_TCP_DPORT, 80, 0, 2), ACCEPT()});
+	const lindivertf::Program ne = program({I(SWDIV_OP_NE, SWDIV_SRC_TCP_DPORT, 80, 0, 2), ACCEPT()});
 	CHECK(run(ne, tcp(1, 81)));
 	CHECK(!run(ne, tcp(1, 80)));
 	CHECK(!run(ne, udp(1, 81)));  // absent, not "not 80"
@@ -125,7 +125,7 @@ void test_a_later_fragment_has_no_ports_and_a_first_fragment_does()
 	s.proto = 17;
 	s.dport = 9000;
 	s.payload.assign(40, 'x');
-	const kmodf::Program p = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 9000, 0, 2), ACCEPT()});
+	const lindivertf::Program p = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 9000, 0, 2), ACCEPT()});
 	CHECK(run(p, build(s)));
 	s.frag = 0x2000;  // more fragments, offset 0: the first fragment
 	CHECK(run(p, build(s)));
@@ -136,11 +136,11 @@ void test_a_later_fragment_has_no_ports_and_a_first_fragment_does()
 void test_truncated_headers_make_fields_absent_instead_of_reading_past_them()
 {
 	Bytes				 p	   = udp(1000, 9000, 0);  // 28 bytes
-	const kmodf::Program ports = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 9000, 0, 2), ACCEPT()});
+	const lindivertf::Program ports = program({I(SWDIV_OP_EQ, SWDIV_SRC_UDP_DPORT, 9000, 0, 2), ACCEPT()});
 	CHECK(run(ports, p));
 	p.resize(23);  // the ports end at byte 24
 	CHECK(!run(ports, p));
-	const kmodf::Program flags = program({I(SWDIV_OP_MASK_EQ, SWDIV_SRC_TCP_FLAGS, 0x10, 0x10, 2), ACCEPT()});
+	const lindivertf::Program flags = program({I(SWDIV_OP_MASK_EQ, SWDIV_SRC_TCP_FLAGS, 0x10, 0x10, 2), ACCEPT()});
 	Bytes				 t	   = tcp(1, 2, 0x10, 0);
 	CHECK(run(flags, t));
 	t.resize(33);  // flags are byte 33 of a 20-byte-header packet
@@ -152,7 +152,7 @@ void test_a_wrong_total_length_hides_what_is_beyond_it()
 	// Bytes after the IP total length are padding
 	Bytes p = udp(1000, 9000, 0);
 	p.resize(60, 0xAA);
-	const kmodf::Program raw = program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 0xAA, 0, 2, 40), ACCEPT()});
+	const lindivertf::Program raw = program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 0xAA, 0, 2, 40), ACCEPT()});
 	CHECK(!run(raw, p));
 	put16(p, 2, 60);
 	CHECK(run(raw, p));
@@ -199,23 +199,23 @@ void test_meta_sources()
 
 void test_sets()
 {
-	const kmodf::SetData addrs{SWDIV_SET_IPV4, {0x0A0A0102, 0x0A0A0202, 0x0A0A0303}};
-	const kmodf::SetData ports{SWDIV_SET_PORTS, {80, 80, 443, 443, 9000, 9100}};
-	const kmodf::Program in_src = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, {addrs});
-	CHECK(kmodf::verify_program(in_src).empty());
+	const lindivertf::SetData addrs{SWDIV_SET_IPV4, {0x0A0A0102, 0x0A0A0202, 0x0A0A0303}};
+	const lindivertf::SetData ports{SWDIV_SET_PORTS, {80, 80, 443, 443, 9000, 9100}};
+	const lindivertf::Program in_src = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, {addrs});
+	CHECK(lindivertf::verify_program(in_src).empty());
 	PacketSpec s;
 	for (uint32_t addr : {0x0A0A0101u, 0x0A0A0102u, 0x0A0A0202u, 0x0A0A0303u, 0x0A0A0304u, 0u, 0xFFFFFFFFu})
 	{
 		s.src = addr;
 		CHECK(run(in_src, build(s)) == (addr == 0x0A0A0102 || addr == 0x0A0A0202 || addr == 0x0A0A0303));
 	}
-	const kmodf::Program not_in = program({I(SWDIV_OP_NOT_IN_SET, SWDIV_SRC_IP_DST, 0, 0, 2), ACCEPT()}, {addrs});
+	const lindivertf::Program not_in = program({I(SWDIV_OP_NOT_IN_SET, SWDIV_SRC_IP_DST, 0, 0, 2), ACCEPT()}, {addrs});
 	s.dst						= 0x0A0A0102;
 	CHECK(!run(not_in, build(s)));
 	s.dst = 0x0A0A0105;
 	CHECK(run(not_in, build(s)));
-	const kmodf::Program port_set = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, {ports});
-	CHECK(kmodf::verify_program(port_set).empty());
+	const lindivertf::Program port_set = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, {ports});
+	CHECK(lindivertf::verify_program(port_set).empty());
 	for (uint32_t port : {79u, 80u, 81u, 442u, 443u, 444u, 8999u, 9000u, 9050u, 9100u, 9101u, 0u, 65535u})
 	{
 		const bool expected = port == 80 || port == 443 || (port >= 9000 && port <= 9100);
@@ -231,14 +231,14 @@ void test_the_set_search_agrees_with_a_linear_scan()
 	Rng rng(7);
 	for (int round = 0; round < 200; ++round)
 	{
-		kmodf::SetData set;
+		lindivertf::SetData set;
 		set.kind = SWDIV_SET_IPV4;
 		for (uint32_t i = 0, n = rng.below(70); i < n; ++i)
 			set.elems.push_back(rng.below(300));
 		std::sort(set.elems.begin(), set.elems.end());
 		set.elems.erase(std::unique(set.elems.begin(), set.elems.end()), set.elems.end());
-		const kmodf::Program p = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, {set});
-		CHECK(kmodf::verify_program(p).empty());
+		const lindivertf::Program p = program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, {set});
+		CHECK(lindivertf::verify_program(p).empty());
 		PacketSpec s;
 		for (uint32_t v = 0; v < 310; ++v)
 		{
@@ -250,51 +250,51 @@ void test_the_set_search_agrees_with_a_linear_scan()
 
 void test_the_verifier_refuses_what_it_must()
 {
-	const std::vector<kmodf::SetData> one_set{{SWDIV_SET_IPV4, {1, 2, 3}}};
-	CHECK(kmodf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 2), ACCEPT()})).empty());
+	const std::vector<lindivertf::SetData> one_set{{SWDIV_SET_IPV4, {1, 2, 3}}};
+	CHECK(lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 2), ACCEPT()})).empty());
 	// a jump that does not go forward
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 0), ACCEPT()})).empty());
-	CHECK(!kmodf::verify_program(program({ACCEPT(), I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 0), ACCEPT()})).empty());
+	CHECK(!lindivertf::verify_program(program({ACCEPT(), I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
 	// a jump past the end
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 3), ACCEPT()})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 3), ACCEPT()})).empty());
 	// unknown operation, unknown source
-	CHECK(!kmodf::verify_program(program({I(0, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
-	CHECK(!kmodf::verify_program(program({I(12, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_EQ, 99, 6, 0, 1)})).empty());
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_EQ, 0, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(0, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(12, SWDIV_SRC_IP_PROTO, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, 99, 6, 0, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, 0, 6, 0, 1)})).empty());
 	// a read offset beyond the prefix; an offset where none is allowed
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 6, 0, 1, 256)})).empty());
-	CHECK(kmodf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 6, 0, 1, 255)})).empty());
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 1, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 6, 0, 1, 256)})).empty());
+	CHECK(lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_RAW_BYTE, 6, 0, 1, 255)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 1, 1)})).empty());
 	// an empty range, nonzero b where it means nothing, a nonzero ACCEPT
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_RANGE, SWDIV_SRC_IP_TTL, 9, 8, 1)})).empty());
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_TTL, 9, 1, 1)})).empty());
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_ACCEPT, SWDIV_SRC_IP_TTL)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_RANGE, SWDIV_SRC_IP_TTL, 9, 8, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_TTL, 9, 1, 1)})).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_ACCEPT, SWDIV_SRC_IP_TTL)})).empty());
 	// sets: a number that does not exist, a set of the wrong kind for the field, unsorted elements, duplicates, overlapping ranges
-	CHECK(kmodf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, one_set)).empty());
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 1, 0, 2), ACCEPT()}, one_set)).empty());
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, one_set)).empty());
-	CHECK(!kmodf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_TTL, 0, 0, 2), ACCEPT()}, one_set)).empty());
-	CHECK(!kmodf::verify_program(program({}, {{SWDIV_SET_IPV4, {2, 1}}})).empty());
-	CHECK(!kmodf::verify_program(program({}, {{SWDIV_SET_IPV4, {1, 1}}})).empty());
-	CHECK(!kmodf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 20, 20, 30}}})).empty());
-	CHECK(!kmodf::verify_program(program({}, {{SWDIV_SET_PORTS, {30, 20}}})).empty());
-	CHECK(!kmodf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 70000}}})).empty());
-	CHECK(!kmodf::verify_program(program({}, {{99, {1}}})).empty());
-	CHECK(kmodf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 20, 21, 30}}})).empty());
+	CHECK(lindivertf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 0, 0, 2), ACCEPT()}, one_set)).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 1, 0, 2), ACCEPT()}, one_set)).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_UDP_DPORT, 0, 0, 2), ACCEPT()}, one_set)).empty());
+	CHECK(!lindivertf::verify_program(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_TTL, 0, 0, 2), ACCEPT()}, one_set)).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_IPV4, {2, 1}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_IPV4, {1, 1}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 20, 20, 30}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_PORTS, {30, 20}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 70000}}})).empty());
+	CHECK(!lindivertf::verify_program(program({}, {{99, {1}}})).empty());
+	CHECK(lindivertf::verify_program(program({}, {{SWDIV_SET_PORTS, {10, 20, 21, 30}}})).empty());
 	// size limits
 	std::vector<swdiv_insn> big(SWDIV_MAX_INSNS, ACCEPT());
-	CHECK(kmodf::verify_program(program(big)).empty());
+	CHECK(lindivertf::verify_program(program(big)).empty());
 	big.push_back(ACCEPT());
-	CHECK(!kmodf::verify_program(program(big)).empty());
-	std::vector<kmodf::SetData> sets(SWDIV_MAX_SETS + 1, kmodf::SetData{SWDIV_SET_IPV4, {1}});
-	CHECK(!kmodf::verify_program(program({}, sets)).empty());
+	CHECK(!lindivertf::verify_program(program(big)).empty());
+	std::vector<lindivertf::SetData> sets(SWDIV_MAX_SETS + 1, lindivertf::SetData{SWDIV_SET_IPV4, {1}});
+	CHECK(!lindivertf::verify_program(program({}, sets)).empty());
 }
 
 void test_the_interpreter_stops_even_if_the_verifier_was_bypassed()
 {
 	// A backward jump must not loop: the interpreter refuses to follow it
-	const kmodf::Program loop = program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 0)});
+	const lindivertf::Program loop = program({I(SWDIV_OP_EQ, SWDIV_SRC_IP_PROTO, 6, 0, 0)});
 	CHECK(!run(loop, tcp(1, 2)));
 	// A set that does not exist
 	CHECK(!run(program({I(SWDIV_OP_IN_SET, SWDIV_SRC_IP_SRC, 5, 0, 2), ACCEPT()}), tcp(1, 2)));
@@ -302,7 +302,7 @@ void test_the_interpreter_stops_even_if_the_verifier_was_bypassed()
 
 void test_the_compiler_output_has_the_expected_shape()
 {
-	kmodf::Program p;
+	lindivertf::Program p;
 	CHECK(compiles("true", p));
 	CHECK(p.insns.size() == 1 && p.insns[0].op == SWDIV_OP_ACCEPT);
 	CHECK(compiles("", p));
@@ -315,7 +315,7 @@ void test_the_compiler_output_has_the_expected_shape()
 	CHECK(p.insns[0].op == SWDIV_OP_EQ && p.insns[0].src == SWDIV_SRC_IP_PROTO && p.insns[0].a == 17);
 	CHECK(p.insns[1].op == SWDIV_OP_EQ && p.insns[1].src == SWDIV_SRC_UDP_DPORT && p.insns[1].a == 9000);
 	CHECK(p.insns[0].fail == 3 && p.insns[1].fail == 3);
-	CHECK(kmodf::verify_program(p).empty());
+	CHECK(lindivertf::verify_program(p).empty());
 
 	// A server list is one sorted set, not one test per address
 	CHECK(compiles("ip.DstAddr == 10.0.0.3 or ip.DstAddr == 10.0.0.1 or ip.DstAddr == 10.0.0.2 or ip.DstAddr == 10.0.0.1", p));
@@ -330,7 +330,7 @@ void test_the_compiler_output_has_the_expected_shape()
 	CHECK(compiles("ip.SrcAddr != 10.0.0.1", p));
 	CHECK(p.insns[0].op == SWDIV_OP_NE && p.sets.empty());
 	CHECK(compiles("ip.SrcAddr != 10.0.0.1 and ip.SrcAddr != 10.0.0.2", p));
-	CHECK(kmodf::verify_program(p).empty());
+	CHECK(lindivertf::verify_program(p).empty());
 
 	// An interface matches either side on the forward path
 	CHECK(compiles("ifIdx == 4", p));
@@ -345,20 +345,20 @@ void test_the_compiler_output_has_the_expected_shape()
 	// the nfqueue front end's rules about what is valid are the same: errors name a position
 	std::string error;
 	uint32_t	position = 99;
-	CHECK(!kmodf::compile_program("tcp.DstPort == 99999", p, error, position));
+	CHECK(!lindivertf::compile_program("tcp.DstPort == 99999", p, error, position));
 	CHECK(!error.empty());
-	CHECK(!kmodf::compile_program("tcp.Nope == 1", p, error, position));
+	CHECK(!lindivertf::compile_program("tcp.Nope == 1", p, error, position));
 }
 
 // The layers of a program and the tests that tell the hooks apart
 void test_programs_for_several_hooks_test_the_hook_they_run_at()
 {
-	auto compile = [](const std::string& filter, bool forward, bool include_forward, kmodf::Program& out) {
+	auto compile = [](const std::string& filter, bool forward, bool include_forward, lindivertf::Program& out) {
 		std::string error;
 		uint32_t	position = 0;
-		return kmodf::compile_program(filter, out, error, position, forward, include_forward);
+		return lindivertf::compile_program(filter, out, error, position, forward, include_forward);
 	};
-	auto at = [](const kmodf::Program& p, const Bytes& packet, uint8_t hook, uint32_t in = 2, uint32_t out = 3) {
+	auto at = [](const lindivertf::Program& p, const Bytes& packet, uint8_t hook, uint32_t in = 2, uint32_t out = 3) {
 		Meta meta;
 		meta.hook		 = hook;
 		meta.in_ifindex	 = hook == 3 ? 0 : in;
@@ -366,12 +366,12 @@ void test_programs_for_several_hooks_test_the_hook_they_run_at()
 		return run(p, packet, meta);
 	};
 	constexpr uint8_t in = 1, fwd = 2, out = 3;
-	kmodf::Program	  p;
+	lindivertf::Program	  p;
 
 	// Local traffic is two hooks, forwarded traffic one, "both" all three
 	CHECK(compile("udp.DstPort == 9000", false, false, p));
 	CHECK(p.layers == (SWDIV_OPEN_LOCAL_IN | SWDIV_OPEN_LOCAL_OUT));
-	CHECK(kmodf::verify_program(p).empty());
+	CHECK(lindivertf::verify_program(p).empty());
 	CHECK(at(p, udp(1, 9000), in) && at(p, udp(1, 9000), out) && !at(p, udp(1, 9001), out) && !at(p, udp(1, 9001), in));
 	CHECK(!at(p, udp(1, 9000), fwd));  // a forwarded packet is not this program's business
 	CHECK(compile("udp.DstPort == 9000", true, false, p));
@@ -409,10 +409,10 @@ void test_a_filter_too_big_for_the_vm_is_refused_with_a_message()
 	for (int i = 0; i < 70; ++i)
 		filter += std::string(i ? " and " : "") + "(ip.DstAddr == 10.0." + std::to_string(i) + ".1 or ip.DstAddr == 10.0." +
 				  std::to_string(i) + ".2)";
-	kmodf::Program p;
+	lindivertf::Program p;
 	std::string	   error;
 	uint32_t	   position = 0;
-	CHECK(!kmodf::compile_program(filter, p, error, position));
+	CHECK(!lindivertf::compile_program(filter, p, error, position));
 	CHECK(error.find("address lists") != std::string::npos);
 }
 
@@ -425,13 +425,13 @@ void test_compiled_programs_agree_with_the_reference_on_random_filters_and_packe
 	for (int round = 0; round < 3000; ++round)
 	{
 		const std::string filter = random_filter(rng, 1 + rng.below(4));
-		kmodf::Program	  program;
+		lindivertf::Program	  program;
 		std::string		  error;
 		uint32_t		  position = 0;
-		if (!kmodf::compile_program(filter, program, error, position))
+		if (!lindivertf::compile_program(filter, program, error, position))
 			continue;  // too complex or a combination the compiler refuses: nothing to compare
 		++compiled;
-		CHECK(kmodf::verify_program(program).empty());
+		CHECK(lindivertf::verify_program(program).empty());
 		const linux_shared::Node tree = linux_shared::parse_filter(filter);
 		int						 hits = 0, misses = 0;
 		for (int p = 0; p < 120; ++p)
@@ -584,42 +584,42 @@ std::vector<uint8_t> fake_module(const std::string& vermagic, bool elf = true)
 
 void test_the_embedded_module_for_the_running_kernel_is_chosen_by_its_vermagic()
 {
-	using kmodb::ModuleImage;
+	using lindivertb::ModuleImage;
 	const std::vector<uint8_t> older = fake_module("6.1.0-test SMP preempt mod_unload "),
 							   newer = fake_module("7.2.11-arch1-1 SMP preempt mod_unload ");
-	CHECK(kmodb::image_vermagic(newer.data(), newer.size()) == "7.2.11-arch1-1 SMP preempt mod_unload ");
-	CHECK(kmodb::image_release(newer.data(), newer.size()) == "7.2.11-arch1-1");
-	CHECK(kmodb::image_release(older.data(), older.size()) == "6.1.0-test");
+	CHECK(lindivertb::image_vermagic(newer.data(), newer.size()) == "7.2.11-arch1-1 SMP preempt mod_unload ");
+	CHECK(lindivertb::image_release(newer.data(), newer.size()) == "7.2.11-arch1-1");
+	CHECK(lindivertb::image_release(older.data(), older.size()) == "6.1.0-test");
 
 	// Not a module: no ELF header, too short, nothing, a "vermagic=" that is not at the start of a modinfo string
 	const std::vector<uint8_t> not_elf = fake_module("7.2.11-arch1-1 SMP ", false);
-	CHECK(kmodb::image_release(not_elf.data(), not_elf.size()).empty());
+	CHECK(lindivertb::image_release(not_elf.data(), not_elf.size()).empty());
 	const uint8_t tiny[] = {0x7f, 'E', 'L', 'F'};
-	CHECK(kmodb::image_release(tiny, sizeof(tiny)).empty());
-	CHECK(kmodb::image_release(nullptr, 0).empty());
+	CHECK(lindivertb::image_release(tiny, sizeof(tiny)).empty());
+	CHECK(lindivertb::image_release(nullptr, 0).empty());
 	std::vector<uint8_t> inside = fake_module("7.2.11-arch1-1 SMP ");
 	const std::string	 decoy	= "xvermagic=9.9.9 ";
 	inside.insert(inside.begin() + 70, decoy.begin(), decoy.end());
-	CHECK(kmodb::image_release(inside.data(), inside.size()) != "9.9.9");
+	CHECK(lindivertb::image_release(inside.data(), inside.size()) != "9.9.9");
 
 	// A module that ends inside its vermagic is read up to its end, not past it
 	std::vector<uint8_t> cut = fake_module("7.2.11-arch1-1");
 	cut.resize(cut.size() - 40 - 14);
-	CHECK(kmodb::image_release(cut.data(), cut.size()).find("7.2.11") == 0);
+	CHECK(lindivertb::image_release(cut.data(), cut.size()).find("7.2.11") == 0);
 
 	const std::vector<ModuleImage> both = {{older.data(), older.size()}, {newer.data(), newer.size()}, {not_elf.data(), not_elf.size()}};
 	std::string					   why;
-	const ModuleImage*			   chosen = kmodb::select_image(both, "7.2.11-arch1-1", why);
+	const ModuleImage*			   chosen = lindivertb::select_image(both, "7.2.11-arch1-1", why);
 	CHECK(chosen == &both[1]);
-	CHECK(kmodb::select_image(both, "6.1.0-test", why) == &both[0]);
+	CHECK(lindivertb::select_image(both, "6.1.0-test", why) == &both[0]);
 	// No image for this kernel: the reason names the kernels there are modules for (and not the one that is not a module)
-	CHECK(kmodb::select_image(both, "6.8.0-other", why) == nullptr);
+	CHECK(lindivertb::select_image(both, "6.8.0-other", why) == nullptr);
 	CHECK(why.find("6.1.0-test") != std::string::npos && why.find("7.2.11-arch1-1") != std::string::npos &&
 		  why.find("6.8.0-other") != std::string::npos);
-	CHECK(kmodb::select_image({}, "7.2.11-arch1-1", why) == nullptr && why.find("no module is embedded") != std::string::npos);
+	CHECK(lindivertb::select_image({}, "7.2.11-arch1-1", why) == nullptr && why.find("no module is embedded") != std::string::npos);
 	// A release that only starts like another one is another kernel
-	CHECK(kmodb::select_image(both, "7.2.1", why) == nullptr);
-	CHECK(kmodb::select_image(both, "7.2.11-arch1-1-lts", why) == nullptr);
+	CHECK(lindivertb::select_image(both, "7.2.1", why) == nullptr);
+	CHECK(lindivertb::select_image(both, "7.2.11-arch1-1-lts", why) == nullptr);
 }
 
 // The fingerprint that decides whether a packet is resumed as it is or as new bytes
@@ -633,30 +633,30 @@ void test_the_payload_fingerprint_sees_every_edit()
 		std::vector<uint8_t> bytes(size);
 		for (uint8_t& byte : bytes)
 			byte = static_cast<uint8_t>(rng.next());
-		const uint64_t original = kmodb::hash_payload(bytes.data(), size);
-		CHECK(kmodb::hash_payload(bytes.data(), size) == original);	 // deterministic
+		const uint64_t original = lindivertb::hash_payload(bytes.data(), size);
+		CHECK(lindivertb::hash_payload(bytes.data(), size) == original);	 // deterministic
 		// Every single-bit edit changes it, at every position: this is the engine's case (it edits, it does not forge)
 		bool all_seen = true;
 		for (uint32_t bit = 0; bit < size * 8; ++bit)
 		{
 			bytes[bit / 8] ^= static_cast<uint8_t>(1u << (bit % 8));
-			all_seen = all_seen && kmodb::hash_payload(bytes.data(), size) != original;
+			all_seen = all_seen && lindivertb::hash_payload(bytes.data(), size) != original;
 			bytes[bit / 8] ^= static_cast<uint8_t>(1u << (bit % 8));
 		}
 		CHECK(all_seen);
 		// A shorter or longer packet with the same leading bytes is another packet (a trimmed or grown payload)
 		if (size > 0)
-			CHECK(kmodb::hash_payload(bytes.data(), size - 1) != original);
+			CHECK(lindivertb::hash_payload(bytes.data(), size - 1) != original);
 		std::vector<uint8_t> longer = bytes;
 		longer.push_back(0);
-		CHECK(kmodb::hash_payload(longer.data(), size + 1) != original);
+		CHECK(lindivertb::hash_payload(longer.data(), size + 1) != original);
 	}
 	// Swapping two words of one packet is an edit too, and zero bytes of different counts differ
 	std::vector<uint8_t> a(64, 0), b(64, 0);
 	a[0] = 1;
 	b[8] = 1;
-	CHECK(kmodb::hash_payload(a.data(), 64) != kmodb::hash_payload(b.data(), 64));
-	CHECK(kmodb::hash_payload(a.data(), 40) != kmodb::hash_payload(a.data(), 41));
+	CHECK(lindivertb::hash_payload(a.data(), 64) != lindivertb::hash_payload(b.data(), 64));
+	CHECK(lindivertb::hash_payload(a.data(), 40) != lindivertb::hash_payload(a.data(), 41));
 	// No collisions among 200000 random packets of one size (a 64-bit hash: expected none)
 	std::vector<uint64_t> seen;
 	std::vector<uint8_t>  packet(228);
@@ -664,7 +664,7 @@ void test_the_payload_fingerprint_sees_every_edit()
 	{
 		for (uint8_t& byte : packet)
 			byte = static_cast<uint8_t>(rng.next());
-		seen.push_back(kmodb::hash_payload(packet.data(), 228));
+		seen.push_back(lindivertb::hash_payload(packet.data(), 228));
 	}
 	std::sort(seen.begin(), seen.end());
 	CHECK(std::adjacent_find(seen.begin(), seen.end()) == seen.end());
@@ -677,7 +677,7 @@ void test_the_payload_fingerprint_sees_every_edit()
 	for (int i = 0; i < kRuns; ++i)
 	{
 		frame[0] = static_cast<uint8_t>(i);
-		sink	 = sink + kmodb::hash_payload(frame.data(), 228);
+		sink	 = sink + lindivertb::hash_payload(frame.data(), 228);
 	}
 	const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / kRuns;
 	std::printf("  payload fingerprint: %.0f ns per 228-byte packet\n", ns);
@@ -685,12 +685,12 @@ void test_the_payload_fingerprint_sees_every_edit()
 
 void test_cost_per_packet()
 {
-	kmodf::Program server_list;
+	lindivertf::Program server_list;
 	CHECK(
 		compiles("udp and (ip.DstAddr == 10.10.2.2 or ip.DstAddr == 10.10.2.3 or ip.DstAddr == 10.10.2.4 or ip.DstAddr == 10.10.2.5) and "
 				 "udp.DstPort != 53",
 				 server_list));
-	kmodf::Program big_set;
+	lindivertf::Program big_set;
 	{
 		std::string filter = "(ip.DstAddr == 1.0.0.1";
 		for (int i = 2; i < 2000; ++i)
@@ -702,9 +702,9 @@ void test_cost_per_packet()
 	for (int i = 0; i < 1000; ++i)
 		packets.push_back(random_packet(rng));
 	for (const auto& [name, program] :
-		 {std::pair<const char*, const kmodf::Program*>{"typical server filter", &server_list}, {"2000-address set", &big_set}})
+		 {std::pair<const char*, const lindivertf::Program*>{"typical server filter", &server_list}, {"2000-address set", &big_set}})
 	{
-		const std::vector<swdiv_vm_set> sets   = kmodf::vm_sets(*program);
+		const std::vector<swdiv_vm_set> sets   = lindivertf::vm_sets(*program);
 		uint64_t						hits   = 0;
 		const auto						begin  = std::chrono::steady_clock::now();
 		constexpr int					rounds = 2000;
@@ -760,5 +760,5 @@ int main(int argc, char** argv)
 		{"the_payload_fingerprint_sees_every_edit", test_the_payload_fingerprint_sees_every_edit},
 		{"cost_per_packet", test_cost_per_packet},
 	};
-	return test::run_tests("kmod_vm", cases, argc, argv);
+	return test::run_tests("lindivert_vm", cases, argc, argv);
 }

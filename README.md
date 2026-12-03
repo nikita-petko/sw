@@ -231,8 +231,8 @@ To package every platform at once, `xmake package-all` builds Windows x86_64 (`.
 (`.tar.gz`) into `dist/`. It uses its own configuration directory (your `xmake f` settings stay untouched), Visual Studio
 for Windows on a Windows host and MinGW-w64 elsewhere (`--mingw=<dir>`), the native toolchain for a Linux target of the
 host's own architecture, and clang with an automatically created `build/sysroot/<arch>` otherwise. Options: `--targets=`
-(`windows-x86_64,linux-x86_64,linux-arm64`), `-m debug`, `-o <dir>`. Linux packages use the NFQUEUE backend; `--linux-backends=nfqueue,kmod` instead packages each listed
-backend separately for every selected Linux target (the kmod ones get a `-kmod` suffix, e.g. `lagsw-v*-linux-x86_64-release-kmod.tar.gz`).
+(`windows-x86_64,linux-x86_64,linux-arm64`), `-m debug`, `-o <dir>`. Linux packages use the NFQUEUE backend; `--linux-backends=nfqueue,lindivert` instead packages each listed
+backend separately for every selected Linux target (the lindivert ones get a `-lindivert` suffix, e.g. `lagsw-v*-linux-x86_64-release-lindivert.tar.gz`).
 
 Requirements: clang 16+ with lld and the target (`clang --print-targets` lists `x86-64` / `aarch64`), **found on `PATH`**
 (`clang --version` must work in the shell that runs `xmake f`; `--sdk`/`--bin` are not enough). For example install LLVM
@@ -246,7 +246,7 @@ sysroot's (Debian 12: 2.36), so the default sysroot suits most current distribut
 `libbpf` come from `bookworm-backports` because the eBPF tier needs 6.6+ and 1.3+ (the target then needs a `libbpf1` that new
 as well, or `--linux_bpf=n`). Notes:
 
-- The kernel modules (`xmake build -g kmod`) and their tests need the kernel headers of a running Linux and are only
+- The kernel modules (`xmake build -g lindivert`) and their tests need the kernel headers of a running Linux and are only
   available on Linux hosts; the unit tests cannot run on the build host.
 - Packaging on a Windows host cannot record executable bits in the `.tar.gz`: run `chmod +x lagsw bootstrap.sh` after
   extracting it.
@@ -390,7 +390,7 @@ Requirements and behaviour:
 
 ### Kernel module backend
 
-A third Linux backend replaces nftables + NFQUEUE with an out-of-tree kernel module, `swdivert` (`kmod/`; design, measurements
+A third Linux backend replaces nftables + NFQUEUE with an out-of-tree kernel module, `swdivert` (`lindivert/`; design, measurements
 and caveats in [`pocs/linux_kernel_module_backend.md`](pocs/linux_kernel_module_backend.md)). The module matches packets with a
 filter program, copies them into a ring shared with `lagsw` and holds the originals until the engine sends or drops them,
 so a held packet costs no netlink round trip. The filter language, the engine and the profiles are the same as with NFQUEUE. It is
@@ -399,7 +399,7 @@ is frozen under written rules (`lindivert/module/include/swdivert_abi.h`); the i
 runs, a security review and a kernel matrix are still to do), so NFQUEUE stays the default backend.
 
 ```sh
-xmake f -m release --linux_backend=kmod       # the default is nfqueue
+xmake f -m release --linux_backend=lindivert       # the default is nfqueue
 xmake build lagsw                             # also builds the module: needs the kernel headers of the running kernel
 sudo ./build/linux/x86_64/release/lagsw --config profiles/localhost.test.sw.yml
 ```
@@ -409,29 +409,29 @@ WinDivert's driver): the build compiles `swdivert.ko`, strips it (107 KB) and em
 `/dev/swdivert` is missing, from memory with `init_module(2)`, so nothing else has to be installed or copied. That takes root or
 `CAP_SYS_MODULE` (`sudo setcap cap_net_admin,cap_sys_module+ep ./lagsw` is enough). The device node is created root-only, so a
 non-root user also needs the udev rule that ships with the package, which opens it to a group:
-`sudo lindivert/scripts/package/linux/setup_kmod_access.sh install --user $USER --lagsw ./lagsw` (creates the group `lagsw`, installs
+`sudo lindivert/scripts/package/linux/setup_lindivert_access.sh install --user $USER --lagsw ./lagsw` (creates the group `lagsw`, installs
 `70-swdivert.rules`, adds the user, runs `setcap`; log in again afterwards; `status` and `remove` are there too). Group access
-alone grants nothing, since the module's `open()` still requires `CAP_NET_ADMIN`. The module is taken from the first of these that works: `$LAGSW_KMOD_PATH` (a `.ko`;
+alone grants nothing, since the module's `open()` still requires `CAP_NET_ADMIN`. The module is taken from the first of these that works: `$LAGSW_LINDIVERT_PATH` (a `.ko`;
 used alone, for a development build), the embedded module for the running kernel, an installed module (`modprobe swdivert`), a
 `swdivert.ko` next to the executable. `lagsw` never unloads the module (closing the handles releases everything it held);
-`LAGSW_KMOD_UNLOAD_ON_EXIT=1` unloads it on a normal exit when this process loaded it. A module of another ABI version is refused.
+`LAGSW_LINDIVERT_UNLOAD_ON_EXIT=1` unloads it on a normal exit when this process loaded it. A module of another ABI version is refused.
 
 A kernel module is built for **one kernel**, so the executable runs on the kernels it carries a module for, and on another one it
 says which kernels those are. To cover several, build the module against each kernel's headers and embed them together:
 
 ```sh
-xmake f --kmod_kdir=/usr/src/linux-headers-6.8.0-generic && xmake build swdivert && cp build/linux/x86_64/release/swdivert.ko swdivert-6.8.ko && strip --strip-debug swdivert-6.8.ko
-xmake f --kmod_kdir=                                       && xmake build swdivert && cp build/linux/x86_64/release/swdivert.ko swdivert-host.ko && strip --strip-debug swdivert-host.ko
-xmake f --linux_backend=kmod --linux_kmod_extra="swdivert-6.8.ko swdivert-host.ko" --linux_kmod_embed=n && xmake build lagsw
+xmake f --lindivert_kdir=/usr/src/linux-headers-6.8.0-generic && xmake build swdivert && cp build/linux/x86_64/release/swdivert.ko swdivert-6.8.ko && strip --strip-debug swdivert-6.8.ko
+xmake f --lindivert_kdir=                                       && xmake build swdivert && cp build/linux/x86_64/release/swdivert.ko swdivert-host.ko && strip --strip-debug swdivert-host.ko
+xmake f --linux_backend=lindivert --linux_lindivert_extra="swdivert-6.8.ko swdivert-host.ko" --linux_lindivert_embed=n && xmake build lagsw
 ```
 
-Build options: `--linux_kmod_embed=n` builds `lagsw` without a module (no kernel headers needed; it then expects an installed one),
-`--linux_kmod_extra` embeds prebuilt modules, `--kmod_kdir` chooses the kernel the embedded module is built for. **Secure Boot**
+Build options: `--linux_lindivert_embed=n` builds `lagsw` without a module (no kernel headers needed; it then expects an installed one),
+`--linux_lindivert_extra` embeds prebuilt modules, `--lindivert_kdir` chooses the kernel the embedded module is built for. **Secure Boot**
 (or any kernel that only loads signed modules) refuses an unsigned module: sign the build with a key whose certificate the kernel
 trusts, for example one enrolled with `mokutil --import`:
 
 ```sh
-xmake f --linux_backend=kmod --kmod_sign_key=signing_key.pem --kmod_sign_cert=signing_cert.der
+xmake f --linux_backend=lindivert --lindivert_sign_key=signing_key.pem --lindivert_sign_cert=signing_cert.der
 ```
 
 Extra modules are embedded as they are (strip and sign them yourself). The signature is made with the kernel's own `scripts/sign-file` and covers the embedded copy as well as `swdivert.ko`. If the embedded
@@ -444,8 +444,8 @@ shaping tier (profiles run through the channel as usual); no nftables table is c
 per hook. The module is GPL and host-wide.
 
 Its tests run in a throw-away VM that boots the host's kernel, without root (`/dev/kvm` and QEMU needed):
-`scripts/tests/test_kmod_hold_vm.sh` (module, backend contract and the module loader) and
-`scripts/tests/test_kmod_localhost_vm.sh --embedded` (the real `lagsw` binary, loading its own module, against the localhost feature profile).
+`scripts/tests/test_lindivert_hold_vm.sh` (module, backend contract and the module loader) and
+`scripts/tests/test_lindivert_localhost_vm.sh --embedded` (the real `lagsw` binary, loading its own module, against the localhost feature profile).
 
 ### Testing
 
@@ -698,7 +698,7 @@ main one, with the health of the packet backend. The stub backend shows nothing.
   backlogged, drops increased since the last sample, or the table disappeared
   (for example after a firewall reload; capture rules use `bypass`, so traffic
   then flows unmanaged).
-- **kmod (Linux):** the swdivert module's handle count and held, unheld,
+- **lindivert (Linux):** the swdivert module's handle count and held, unheld,
   expired, passed-through and late packet counters. The line is flagged when
   packets went through unheld, expired on their own, or the held backlog
   reached the threshold.

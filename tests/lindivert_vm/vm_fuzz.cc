@@ -2,7 +2,7 @@
 // (lindivert/module/include/swdivert_vm.h) under AddressSanitizer and UndefinedBehaviorSanitizer on random programs, mutated real programs, random sets
 // and hostile packets. Every buffer the VM may read is its own heap allocation of exactly the right size, so a read one byte too far is
 // an ASan report, and every instruction the interpreter executes is counted, so a program that runs longer than it has instructions is a
-// failure. Usage: kmod_vm_fuzz [iterations] [seed]
+// failure. Usage: lindivert_vm_fuzz [iterations] [seed]
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -18,7 +18,7 @@ namespace {
 
 [[noreturn]] void fail(const char* what)
 {
-	std::fprintf(stderr, "kmod_vm_fuzz: FAILED: %s\n", what);
+	std::fprintf(stderr, "lindivert_vm_fuzz: FAILED: %s\n", what);
 	std::abort();
 }
 
@@ -219,11 +219,11 @@ void fuzz_programs(Rng& rng)
 
 void fuzz_mutated_real_programs(Rng& rng)
 {
-	kmodf::Program compiled;
+	lindivertf::Program compiled;
 	std::string	   error;
 	uint32_t	   position = 0;
 	for (int attempt = 0; attempt < 20; ++attempt)
-		if (kmodf::compile_program(random_filter(rng, 1 + rng.below(4)), compiled, error, position) && !compiled.insns.empty())
+		if (lindivertf::compile_program(random_filter(rng, 1 + rng.below(4)), compiled, error, position) && !compiled.insns.empty())
 			break;
 	if (compiled.insns.empty())
 		return;
@@ -257,7 +257,7 @@ void fuzz_mutated_real_programs(Rng& rng)
 	// The sets of the real program, as exact blocks
 	RandomSets sets;
 	bool	   sets_ok = true;
-	for (const kmodf::SetData& set : compiled.sets)
+	for (const lindivertf::SetData& set : compiled.sets)
 	{
 		Exact<uint32_t> block(set.elems.size());
 		std::copy(set.elems.begin(), set.elems.end(), block.get());
@@ -347,7 +347,7 @@ int main(int argc, char** argv)
 		}
 	}
 	std::printf(
-		"kmod_vm_fuzz: %llu iterations (seed %llu), %llu programs of which %llu verified, %llu runs, %llu matches, at most %llu steps: no "
+		"lindivert_vm_fuzz: %llu iterations (seed %llu), %llu programs of which %llu verified, %llu runs, %llu matches, at most %llu steps: no "
 		"report\n",
 		iterations,
 		seed,

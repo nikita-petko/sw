@@ -12,7 +12,7 @@ if is_plat("linux") and is_host("linux") then
         add_files("../../backends/linux_shared/filters.cc", "../../backends/linux_shared/checksums.cc", "../../backends/linux_shared/privileges.cc")
         add_files("../../src/log/*.cc", "../../tests/support/platform_stub.cc")
         add_includedirs("../../include", "../../src", "../../tests")
-        add_includedirs("../../lindivert/module/include", "../../backends/lindivert", "../../backends/linux_shared", "../../tests/kmod_vm")
+        add_includedirs("../../lindivert/module/include", "../../backends/lindivert", "../../backends/linux_shared", "../../tests/lindivert_vm")
         add_syslinks("pthread")
         add_syslinks("netfilter_queue", "nfnetlink", "mnl")
     target_end()

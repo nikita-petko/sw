@@ -27,9 +27,9 @@
 
 extern char** environ;
 
-LOG_DEFAULT_GROUP(logging::group::kmod)
+LOG_DEFAULT_GROUP(logging::group::lindivert)
 
-namespace kmodb {
+namespace lindivertb {
 
 const char* const kDevicePath = "/dev/" SWDIVERT_DEVICE_NAME;
 
@@ -133,7 +133,7 @@ namespace {
 				error = std::string("cannot open ") + kDevicePath +
 						": Permission denied. The device node is root-only until a udev rule opens it to a group: install the rule and add "
 						"your user "
-						"to that group (lindivert/scripts/package/linux/setup_kmod_access.sh install --user <name>; log "
+						"to that group (lindivert/scripts/package/linux/setup_lindivert_access.sh install --user <name>; log "
 						"in again "
 						"afterwards), or run lagsw as root. Opening it also needs CAP_NET_ADMIN";
 				return Check::denied;
@@ -165,7 +165,7 @@ namespace {
 	{
 		return "load it with `modprobe swdivert` (installed module) or `insmod path/to/swdivert.ko` (development build: xmake build "
 			   "swdivert), or let lagsw do it: it needs root or CAP_SYS_MODULE, and loads the module embedded in the executable, "
-			   "$LAGSW_KMOD_PATH, an installed module, or swdivert.ko next to the executable, in that order";
+			   "$LAGSW_LINDIVERT_PATH, an installed module, or swdivert.ko next to the executable, in that order";
 	}
 
 	std::string read_small_file(const char* path)
@@ -326,7 +326,7 @@ bool ensure_module(std::string& error)
 
 	// 1. A module named explicitly: a development build, or one the user wants to be used instead of what is embedded. It is used alone: a
 	// path that does not work is a mistake to report, not something to paper over with another module
-	const char* given		  = std::getenv("LAGSW_KMOD_PATH");
+	const char* given		  = std::getenv("LAGSW_LINDIVERT_PATH");
 	const bool	explicit_path = given != nullptr && *given != '\0';
 	if (explicit_path)
 	{
@@ -432,7 +432,7 @@ bool ensure_module(std::string& error)
 
 void unload_if_loaded_here()
 {
-	const char* wanted = std::getenv("LAGSW_KMOD_UNLOAD_ON_EXIT");
+	const char* wanted = std::getenv("LAGSW_LINDIVERT_UNLOAD_ON_EXIT");
 	if (!loaded_here || wanted == nullptr || *wanted == '\0' || std::strcmp(wanted, "0") == 0)
 		return;
 	// O_NONBLOCK: a module that is still in use is refused at once instead of waited for
@@ -442,4 +442,4 @@ void unload_if_loaded_here()
 		LOG_DEBUG("unloading the swdivert module failed: %s", std::strerror(errno));
 }
 
-}  // namespace kmodb
+}  // namespace lindivertb
