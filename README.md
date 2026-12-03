@@ -395,7 +395,7 @@ and caveats in [`pocs/linux_kernel_module_backend.md`](pocs/linux_kernel_module_
 filter program, copies them into a ring shared with `lagsw` and holds the originals until the engine sends or drops them,
 so a held packet costs no netlink round trip. The filter language, the engine and the profiles are the same as with NFQUEUE. It is
 chosen when `lagsw` is built. **Status:** the module's interface (`/dev/swdivert`, ABI version 1) is declared stable and
-is frozen under written rules (`kmod/include/swdivert_abi.h`); the implementation has not been hardened yet (sanitizer and lockdep
+is frozen under written rules (`lindivert/kmod/include/swdivert_abi.h`); the implementation has not been hardened yet (sanitizer and lockdep
 runs, a security review and a kernel matrix are still to do), so NFQUEUE stays the default backend.
 
 ```sh
@@ -409,7 +409,7 @@ WinDivert's driver): the build compiles `swdivert.ko`, strips it (107 KB) and em
 `/dev/swdivert` is missing, from memory with `init_module(2)`, so nothing else has to be installed or copied. That takes root or
 `CAP_SYS_MODULE` (`sudo setcap cap_net_admin,cap_sys_module+ep ./lagsw` is enough). The device node is created root-only, so a
 non-root user also needs the udev rule that ships with the package, which opens it to a group:
-`sudo scripts/package/linux/setup_kmod_access.sh install --user $USER --lagsw ./lagsw` (creates the group `lagsw`, installs
+`sudo lindivert/scripts/package/linux/setup_kmod_access.sh install --user $USER --lagsw ./lagsw` (creates the group `lagsw`, installs
 `70-swdivert.rules`, adds the user, runs `setcap`; log in again afterwards; `status` and `remove` are there too). Group access
 alone grants nothing, since the module's `open()` still requires `CAP_NET_ADMIN`. The module is taken from the first of these that works: `$LAGSW_KMOD_PATH` (a `.ko`;
 used alone, for a development build), the embedded module for the running kernel, an installed module (`modprobe swdivert`), a
@@ -444,8 +444,8 @@ shaping tier (profiles run through the channel as usual); no nftables table is c
 per hook. The module is GPL and host-wide.
 
 Its tests run in a throw-away VM that boots the host's kernel, without root (`/dev/kvm` and QEMU needed):
-`scripts/tests/test_kmod_hold_vm.sh` (module, backend contract and the module loader) and
-`scripts/tests/test_kmod_localhost_vm.sh --embedded` (the real `lagsw` binary, loading its own module, against the localhost feature profile).
+`lindivert/scripts/tests/test_kmod_hold_vm.sh` (module, backend contract and the module loader) and
+`lindivert/scripts/tests/test_kmod_localhost_vm.sh --embedded` (the real `lagsw` binary, loading its own module, against the localhost feature profile).
 
 ### Testing
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WinDivert side of the packet-backend benchmark. Counterpart of pocs/linux_kernel_module_backend/bench.py: both run the scenarios,
+"""WinDivert side of the packet-backend benchmark. Counterpart of lindivert/pocs/linux_kernel_module_backend/bench.py: both run the scenarios,
 take the measurements and print the report defined in pocs/bench_common.py (see research/benchmark_strategy.md).
 
 Needs an elevated shell:

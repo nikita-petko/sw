@@ -8,7 +8,7 @@ of different backends (and operating systems) can be compared directly. The sing
 |---|---|
 | Definition (scenarios, sweep, columns, summary, report) | `pocs/bench_common.py` |
 | Windows driver + tool | `pocs/windivert_benchmark/bench.py`, `wdbench.cc` |
-| Linux driver + tool | `pocs/linux_kernel_module_backend/bench.py`, `swbench.cc` |
+| Linux driver + tool | `lindivert/pocs/linux_kernel_module_backend/bench.py`, `swbench.cc` |
 | One command per machine | `pocs/run_benchmarks.py` |
 
 ```

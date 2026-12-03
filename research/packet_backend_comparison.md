@@ -88,8 +88,8 @@ Cloudflare's explanations.
 | Backend | Location | Platform | Mechanism | Benchmark |
 |---|---|---|---|---|
 | WinDivert | `backends/windivert` | Windows | WinDivert 2.2.2 driver, network and forward layers, one receive thread per layer, user-space scheduling | `pocs/windivert_benchmark` (`wdbench`, `bench.py`) |
-| NFQUEUE | `backends/nfqueue` | Linux | nftables rules (in-process netlink) queue packets to `libnetfilter_queue`; verdict per packet | `pocs/linux_kernel_module_backend` (`swbench`, `bench.py`, modes `nfq`, `nfq-hold`) |
-| swdivert (kmod) | `backends/kmod`, `kmod/` | Linux, out of tree | kernel module with a shared ring, steal-and-resume verdicts, in-kernel checksums | same (`swdiv`, `swdiv-hold`, `backend` modes) |
+| NFQUEUE | `backends/nfqueue` | Linux | nftables rules (in-process netlink) queue packets to `libnetfilter_queue`; verdict per packet | `lindivert/pocs/linux_kernel_module_backend` (`swbench`, `bench.py`, modes `nfq`, `nfq-hold`) |
+| swdivert (kmod) | `backends/lindivert`, `kmod/` | Linux, out of tree | kernel module with a shared ring, steal-and-resume verdicts, in-kernel checksums | same (`swdiv`, `swdiv-hold`, `backend` modes) |
 | AF_PACKET | [PoC](../pocs/linux_afpacket_backend.md); no production backend yet | Linux | TPACKET_V3 passive copy alongside NFQUEUE/eBPF/swdivert; original remains with the active backend | `swbench` mode `afpacket`; sniff-only reference and preferred simple capture path where its interface-level view suffices |
 | stub | `backends/stub` | any | no packet access | not applicable |
 | tc/netem | `pocs/linux_tc_netem_backend.md` | Linux | kernel delays, no user-space hop | proposal only, nothing built or run |
@@ -152,7 +152,7 @@ xmake build wdbench
 python pocs\windivert_benchmark\bench.py --json build\benchmarks\windows.json
 ```
 
-### Linux: `pocs/linux_kernel_module_backend`
+### Linux: `lindivert/pocs/linux_kernel_module_backend`
 
 `swbench` (flood, sink, sniff and hold modes) driven by `bench.py` in throw-away user and network namespaces
 (client, gateway, server over `veth`). Same payload layout as `wdbench` (timestamp, then sequence number). Defaults are the
@@ -160,9 +160,9 @@ common ones (`--pps 20000,100000`, `--sizes 64,1200`, `--seconds 5`, `--runs 3`)
 
 ```
 xmake build swbench swdivert
-python3 pocs/linux_kernel_module_backend/bench.py --check
-python3 pocs/linux_kernel_module_backend/bench.py --modes afpacket,nfq --pps 20000,100000
-sudo python3 pocs/linux_kernel_module_backend/bench.py --pps 20000,100000      # includes swdiv
+python3 lindivert/pocs/linux_kernel_module_backend/bench.py --check
+python3 lindivert/pocs/linux_kernel_module_backend/bench.py --modes afpacket,nfq --pps 20000,100000
+sudo python3 lindivert/pocs/linux_kernel_module_backend/bench.py --pps 20000,100000      # includes swdiv
 ```
 
 ### Reading driver vs. interface
@@ -317,8 +317,8 @@ remains a hypothesis to test with controlled trials.
   side table, using `--sizes 64` and also `1200`:
 
   ```
-  python3 pocs/linux_kernel_module_backend/bench.py --modes baseline,nfq,afpacket --pps 20000 --sizes 64 --seconds 5 --runs 3
-  sudo python3 pocs/linux_kernel_module_backend/bench.py --modes swdiv --pps 20000 --sizes 64 --seconds 5 --runs 3
+  python3 lindivert/pocs/linux_kernel_module_backend/bench.py --modes baseline,nfq,afpacket --pps 20000 --sizes 64 --seconds 5 --runs 3
+  sudo python3 lindivert/pocs/linux_kernel_module_backend/bench.py --modes swdiv --pps 20000 --sizes 64 --seconds 5 --runs 3
   ```
 - TODO: record reordering and loss for the Linux hold modes (the `swbench` sink already counts reordering; make
   `bench.py` print it) so the backend finding can be tested.
@@ -327,7 +327,7 @@ remains a hypothesis to test with controlled trials.
 - TODO: rerun the Windows side with `over_*`, `send_*` and CPU visible (the table is now wide enough), three repetitions
   per cell like Linux's `--runs 3`, so that 5-10 reordered packets per 100k can be told apart from noise.
 - TODO: measure the real path. On the host, `wdbench hold --layer forward` (Windows) and the `backend` mode of `swbench`
-  (Linux, the real `backends/kmod` backend) with a client behind it, with and without the diverter, and compare loss,
+  (Linux, the real `backends/lindivert` backend) with a client behind it, with and without the diverter, and compare loss,
   reordering and delay.
 - TODO: repeat with `-Dst <local interface IP>` on Windows and a real NIC on Linux, to take the NIC path instead of
   loopback or `veth`.
